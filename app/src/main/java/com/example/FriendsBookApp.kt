@@ -1,0 +1,370 @@
+package com.example
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AdminConfig
+import com.example.data.AppPreferences
+import com.example.data.FriendsBookAiRepository
+import com.example.data.FriendsBookRepository
+import com.example.data.Post
+import com.example.data.ThemeMode
+import com.example.ui.components.HairlineDivider
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CommentsBottomSheet
+import com.example.ui.screens.CreateScreen
+import com.example.ui.screens.DirectMessagesScreen
+import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.ReelsScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.FriendsBookTheme
+import com.example.viewmodel.FriendsBookViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+
+private enum class MainTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+) {
+    HOME("Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
+    EXPLORE("Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_explore"),
+    CREATE("Create", Icons.Outlined.AddBox, Icons.Outlined.AddBox, "nav_create"),
+    REELS("Reels", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_reels"),
+    PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.PersonOutline, "nav_profile")
+}
+
+private sealed interface OverlayRoute {
+    data object None : OverlayRoute
+    data class Create(val mode: String) : OverlayRoute
+    data object Notifications : OverlayRoute
+    data class Messages(val conversationId: String? = null) : OverlayRoute
+    data class Settings(val section: String = "menu") : OverlayRoute
+}
+
+@Composable
+fun FriendsBookApp() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    if (currentUser == null) {
+        FriendsBookTheme {
+            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        }
+    } else {
+        val user = currentUser!!
+        val uid = user.uid
+        val isVerifiedAdmin = user.email == AdminConfig.PRIMARY_ADMIN_EMAIL && user.isEmailVerified
+        val appContext = LocalContext.current.applicationContext
+
+        key(uid) {
+            val vm: FriendsBookViewModel = viewModel(
+                key = uid,
+                factory = viewModelFactory {
+                    initializer {
+                        FriendsBookViewModel(
+                            uid = uid,
+                            isVerifiedAdmin = isVerifiedAdmin,
+                            repository = FriendsBookRepository(appContext),
+                            aiRepository = FriendsBookAiRepository(),
+                            preferences = AppPreferences(appContext)
+                        )
+                    }
+                }
+            )
+            FriendsBookAuthenticatedShell(
+                viewModel = vm,
+                onSignedOut = { currentUser = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendsBookAuthenticatedShell(
+    viewModel: FriendsBookViewModel,
+    onSignedOut: () -> Unit
+) {
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val isDark = when (themeMode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+
+    var currentTab by remember { mutableStateOf(MainTab.HOME) }
+    var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+    var commentModalPost by remember { mutableStateOf<Post?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(statusMessage) {
+        statusMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
+
+    FriendsBookTheme(darkTheme = isDark) {
+        val isReelsDarkMode = overlay is OverlayRoute.None && currentTab == MainTab.REELS
+
+        Scaffold(
+            containerColor = if (isReelsDarkMode) Color.Black else MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { innerPadding ->
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                val useRail = maxWidth >= 600.dp
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (useRail && overlay is OverlayRoute.None) {
+                        NavigationRail(
+                            containerColor = if (isReelsDarkMode) Color.Black else MaterialTheme.colorScheme.background,
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                        ) {
+                            MainTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = {
+                                        if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
+                                        else currentTab = tab
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                            contentDescription = tab.label,
+                                            tint = if (isReelsDarkMode) Color.White
+                                            else MaterialTheme.colorScheme.onBackground
+                                        )
+                                    },
+                                    label = { Text(tab.label) },
+                                    modifier = Modifier.testTag(tab.testTag)
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            when (val active = overlay) {
+                                is OverlayRoute.Create -> {
+                                    CreateScreen(
+                                        initialMode = active.mode,
+                                        viewModel = viewModel,
+                                        onBack = { overlay = OverlayRoute.None },
+                                        onPublished = {
+                                            overlay = OverlayRoute.None
+                                            currentTab = if (active.mode == "reel") MainTab.REELS else MainTab.HOME
+                                        }
+                                    )
+                                }
+                                is OverlayRoute.Notifications -> {
+                                    NotificationsScreen(
+                                        viewModel = viewModel,
+                                        onBack = { overlay = OverlayRoute.None }
+                                    )
+                                }
+                                is OverlayRoute.Messages -> {
+                                    DirectMessagesScreen(
+                                        viewModel = viewModel,
+                                        initialConversationId = active.conversationId,
+                                        onBack = { overlay = OverlayRoute.None }
+                                    )
+                                }
+                                is OverlayRoute.Settings -> {
+                                    SettingsScreen(
+                                        viewModel = viewModel,
+                                        initialSection = active.section,
+                                        onBack = { overlay = OverlayRoute.None },
+                                        onSignedOut = onSignedOut
+                                    )
+                                }
+                                is OverlayRoute.None -> {
+                                    when (currentTab) {
+                                        MainTab.HOME -> HomeScreen(
+                                            viewModel = viewModel,
+                                            onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
+                                            onOpenNotifications = { overlay = OverlayRoute.Notifications },
+                                            onOpenMessages = { overlay = OverlayRoute.Messages() },
+                                            onOpenUserProfile = { uid ->
+                                                if (uid == viewModel.uid) {
+                                                    currentTab = MainTab.PROFILE
+                                                } else {
+                                                    overlay = OverlayRoute.Messages()
+                                                }
+                                            }
+                                        )
+                                        MainTab.EXPLORE -> ExploreScreen(
+                                            viewModel = viewModel,
+                                            onOpenUserProfile = { uid ->
+                                                if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                                else overlay = OverlayRoute.Messages()
+                                            },
+                                            onOpenPostComments = { post -> commentModalPost = post }
+                                        )
+                                        MainTab.REELS -> ReelsScreen(
+                                            viewModel = viewModel,
+                                            onOpenCreateReel = { overlay = OverlayRoute.Create("reel") },
+                                            onOpenAuthor = { uid ->
+                                                if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                            }
+                                        )
+                                        MainTab.PROFILE -> ProfileScreen(
+                                            viewModel = viewModel,
+                                            onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
+                                            onOpenSettings = { overlay = OverlayRoute.Settings("menu") },
+                                            onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
+                                            onOpenPostComments = { post -> commentModalPost = post }
+                                        )
+                                        MainTab.CREATE -> Unit
+                                    }
+                                }
+                            }
+                        }
+
+                        // Compact iOS-style bottom tab bar
+                        if (!useRail && overlay is OverlayRoute.None) {
+                            FriendsBookBottomBar(
+                                currentTab = currentTab,
+                                darkStyle = isReelsDarkMode,
+                                onSelectTab = { tab ->
+                                    if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
+                                    else currentTab = tab
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        commentModalPost?.let { post ->
+            CommentsBottomSheet(
+                post = post,
+                viewModel = viewModel,
+                onDismiss = { commentModalPost = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FriendsBookBottomBar(
+    currentTab: MainTab,
+    darkStyle: Boolean,
+    onSelectTab: (MainTab) -> Unit
+) {
+    val bgColor = if (darkStyle) Color.Black else MaterialTheme.colorScheme.background
+    val iconColor = if (darkStyle) Color.White else MaterialTheme.colorScheme.onBackground
+
+    Surface(
+        color = bgColor,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+            if (!darkStyle) HairlineDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                horizontalArrangement = Arrangement.SpaceAround,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MainTab.entries.forEach { tab ->
+                    val selected = currentTab == tab
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clickable { onSelectTab(tab) }
+                            .testTag(tab.testTag),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = if (selected) iconColor else iconColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

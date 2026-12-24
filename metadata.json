@@ -1,0 +1,6 @@
+{
+  "name": "FriendsBook",
+  "description": "A social networking Android app featuring a home feed, stories, vertical reels, explore grid, direct messages, notifications, privacy controls, and Gemini-powered AI caption assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
