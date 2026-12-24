@@ -76,7 +76,9 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.FriendsBookTheme
 import com.example.viewmodel.FriendsBookViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 
 private enum class MainTab(
@@ -102,25 +104,102 @@ private sealed interface OverlayRoute {
 
 @Composable
 fun FriendsBookApp() {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current.applicationContext
+    val hasGoogleServicesConfig = remember(context) {
+        val resId = context.resources.getIdentifier("google_app_id", "string", context.packageName)
+        resId != 0 && runCatching { context.getString(resId) }.getOrNull().orEmpty().isNotBlank()
+    }
+    val authInstance = remember(context) {
+        try {
+            if (FirebaseApp.getApps(context).isEmpty()) {
+                FirebaseApp.initializeApp(context)
+            }
+            if (FirebaseApp.getApps(context).isEmpty()) null else Firebase.auth
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
 
-    DisposableEffect(Unit) {
+    if (authInstance == null) {
+        FriendsBookTheme {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (!hasGoogleServicesConfig) {
+                            "FriendsBook needs Firebase configuration (app/google-services.json) in this build before sign-in can start."
+                        } else {
+                            "Unable to initialize FriendsBook services. Please restart the app."
+                        },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    var currentUser by remember(authInstance) { mutableStateOf<FirebaseUser?>(authInstance.currentUser) }
+
+    DisposableEffect(authInstance) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+        authInstance.addAuthStateListener(listener)
+        onDispose { authInstance.removeAuthStateListener(listener) }
     }
 
-    if (currentUser == null) {
+    val user = currentUser
+    if (user == null) {
         FriendsBookTheme {
-            AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+            AuthScreen(onAuthSuccess = { currentUser = authInstance.currentUser })
         }
     } else {
-        val user = currentUser!!
         val uid = user.uid
         val isVerifiedAdmin = user.email == AdminConfig.PRIMARY_ADMIN_EMAIL && user.isEmailVerified
-        val appContext = LocalContext.current.applicationContext
+
+        val repository = remember(context, uid) {
+            try {
+                FriendsBookRepository(context)
+            } catch (_: Exception) {
+                null
+            } catch (_: LinkageError) {
+                null
+            }
+        }
+
+        if (repository == null) {
+            FriendsBookTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Unable to connect to the database. Please check that this build includes valid Firebase settings.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+            }
+            return
+        }
 
         key(uid) {
             val vm: FriendsBookViewModel = viewModel(
@@ -130,9 +209,9 @@ fun FriendsBookApp() {
                         FriendsBookViewModel(
                             uid = uid,
                             isVerifiedAdmin = isVerifiedAdmin,
-                            repository = FriendsBookRepository(appContext),
+                            repository = repository,
                             aiRepository = FriendsBookAiRepository(),
-                            preferences = AppPreferences(appContext)
+                            preferences = AppPreferences(context)
                         )
                     }
                 }

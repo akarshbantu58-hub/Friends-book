@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.text.format.DateUtils
+import java.util.Locale
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -359,7 +360,7 @@ fun formatRelativeTime(timestamp: Timestamp?): String {
 }
 
 fun formatCompactCount(count: Long): String = when {
-    count >= 1_000_000L -> String.format("%.1fM", count / 1_000_000.0)
-    count >= 1_000L -> String.format("%.1fK", count / 1_000.0)
+    count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
     else -> count.toString()
 }

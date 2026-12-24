@@ -295,7 +295,7 @@ fun HomeScreen(
                                 )
                             }
                         } else {
-                            items(posts, key = { it.id }) { post ->
+                            items(posts.filter { it.id.isNotBlank() }.distinctBy { it.id }, key = { it.id }) { post ->
                                 FeedPostCard(
                                     post = post,
                                     isLiked = likedIds.contains(post.id),
@@ -419,7 +419,7 @@ private fun StoriesTray(
             }
         }
 
-        items(stories, key = { it.id }) { story ->
+        items(stories.filter { it.id.isNotBlank() }.distinctBy { it.id }, key = { it.id }) { story ->
             val seen = seenStoryIds.contains(story.id)
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

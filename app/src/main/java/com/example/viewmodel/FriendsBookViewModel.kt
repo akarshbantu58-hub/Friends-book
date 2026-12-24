@@ -197,10 +197,20 @@ class FriendsBookViewModel(
         }
 
     val themeMode: StateFlow<ThemeMode> =
-        preferences.themeMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ThemeMode.SYSTEM)
+        preferences.themeMode
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(ThemeMode.SYSTEM)
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), ThemeMode.SYSTEM)
 
     val searchHistory: StateFlow<List<String>> =
-        preferences.searchHistory.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        preferences.searchHistory
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     private val _likedPostIds = MutableStateFlow<Set<String>>(emptySet())
     val likedPostIds: StateFlow<Set<String>> = _likedPostIds.asStateFlow()
