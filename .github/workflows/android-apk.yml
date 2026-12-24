@@ -48,17 +48,15 @@ jobs:
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          # Avoid pipefail treating the 'yes' process closing its pipe as a failure.
           set +o pipefail
           yes | "$SDKMANAGER" --licenses
           set -o pipefail
 
-      - name: Install required Android SDK packages
+      - name: Install stable Android SDK packages
         shell: bash
         run: |
           set -euo pipefail
-          # API 37 is currently distributed through the Android preview channel on hosted runners.
-          "$SDKMANAGER" --channel=3 --install "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -75,7 +73,7 @@ jobs:
           test -f settings.gradle.kts
           test -f app/build.gradle.kts
           test -f gradle/libs.versions.toml
-          test -d "$ANDROID_HOME/platforms/android-37"
+          test -d "$ANDROID_HOME/platforms/android-36"
           gradle --no-daemon --stacktrace help
 
       - name: Build debug APK
