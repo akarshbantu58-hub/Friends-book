@@ -242,7 +242,6 @@ fun FriendsBookApp() {
                         returnedFromGuest = false
                         scope.launch { preferences.setGuestMode(true) }
                     },
-                    autoSignInEnabled = !returnedFromGuest
                 )
             }
         }
