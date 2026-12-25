@@ -32,7 +32,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
 
     private fun requireUserId(): String =
         auth.currentUser?.uid
-            ?: throw IllegalStateException("Please sign in with Google to continue.")
+            ?: throw IllegalStateException("Please sign in to your Friends Account to continue.")
 
     private fun <T> Flow<T>.handleStreamError(uid: String, path: String, op: OperationType): Flow<T> =
         this.catch { error ->
