@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class AuthFlowTest {
 
     @get:Rule
