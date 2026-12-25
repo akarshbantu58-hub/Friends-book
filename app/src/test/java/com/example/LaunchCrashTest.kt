@@ -35,6 +35,7 @@ class LaunchCrashTest {
         assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_round))
 
         composeRule.onNodeWithText("FriendsBook").assertIsDisplayed()
-        composeRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+        composeRule.onNodeWithText("Email address").assertIsDisplayed()
+        composeRule.onNodeWithText("Log in").assertIsDisplayed()
     }
 }
