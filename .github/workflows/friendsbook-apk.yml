@@ -1,4 +1,5 @@
 name: FriendsBook APK
+# Dedicated Firebase-backed Android APK build; Google Sign-In is not required.
 
 on:
   push:
