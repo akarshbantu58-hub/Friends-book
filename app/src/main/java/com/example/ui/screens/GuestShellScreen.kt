@@ -47,13 +47,16 @@ import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -86,6 +89,8 @@ import com.example.data.AppPreferences
 import com.example.data.ThemeMode
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.SidebarNavItem
+import com.example.ui.components.TabletNavigationSidebar
 import com.example.ui.theme.ActionBlue
 import com.example.ui.theme.FriendsBookTheme
 import com.example.ui.theme.StoryAmber
@@ -164,37 +169,37 @@ fun GuestShellScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                val useRail = maxWidth >= 600.dp
+                val useSidebar = maxWidth >= 600.dp
+                val expandedSidebar = maxWidth >= 840.dp
+                val sidebarItems = remember {
+                    GuestTab.entries.map { tab ->
+                        SidebarNavItem(
+                            id = tab.name,
+                            label = tab.label,
+                            selectedIcon = tab.selectedIcon,
+                            unselectedIcon = tab.unselectedIcon,
+                            testTag = tab.testTag
+                        )
+                    }
+                }
 
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (useRail && overlay == GuestOverlay.NONE) {
-                        NavigationRail(
-                            containerColor = if (isReelsDarkMode) Color.Black else MaterialTheme.colorScheme.background,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .windowInsetsPadding(WindowInsets.statusBars)
-                        ) {
-                            GuestTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = {
-                                        if (tab == GuestTab.CREATE) overlay = GuestOverlay.CREATE
-                                        else currentTab = tab
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
-                                            tint = if (isReelsDarkMode) Color.White
-                                            else MaterialTheme.colorScheme.onBackground
-                                        )
-                                    },
-                                    label = { Text(tab.label) },
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
+                    if (useSidebar && overlay == GuestOverlay.NONE) {
+                        TabletNavigationSidebar(
+                            items = sidebarItems,
+                            selectedId = currentTab.name,
+                            expanded = expandedSidebar,
+                            darkStyle = isReelsDarkMode,
+                            footerLabel = "Guest mode",
+                            footerSublabel = if (firebaseConfigured) "Tap to sign in" else "Local preview",
+                            isGuestFooter = true,
+                            onFooterClick = if (firebaseConfigured) onRequestSignIn else null,
+                            onSelect = { id ->
+                                val tab = GuestTab.valueOf(id)
+                                if (tab == GuestTab.CREATE) overlay = GuestOverlay.CREATE
+                                else currentTab = tab
                             }
-                        }
+                        )
                     }
 
                     Column(
@@ -207,7 +212,7 @@ fun GuestShellScreen(
                             when (overlay) {
                                 GuestOverlay.CREATE -> GuestSignInPromptOverlay(
                                     title = "Create & share",
-                                    message = "Sign in with Google to publish posts, stories, and reels and save drafts to your account.",
+                                    message = "Sign in with your Friends Account to publish posts, stories, and reels and save drafts.",
                                     icon = Icons.Outlined.PhotoCamera,
                                     firebaseConfigured = firebaseConfigured,
                                     onBack = { overlay = GuestOverlay.NONE },
@@ -215,7 +220,7 @@ fun GuestShellScreen(
                                 )
                                 GuestOverlay.NOTIFICATIONS -> GuestSignInPromptOverlay(
                                     title = "Notifications",
-                                    message = "Sign in with Google to see likes, comments, follow requests, and mentions.",
+                                    message = "Sign in with your Friends Account to see likes, comments, follow requests, and mentions.",
                                     icon = Icons.Outlined.FavoriteBorder,
                                     firebaseConfigured = firebaseConfigured,
                                     onBack = { overlay = GuestOverlay.NONE },
@@ -223,52 +228,60 @@ fun GuestShellScreen(
                                 )
                                 GuestOverlay.MESSAGES -> GuestSignInPromptOverlay(
                                     title = "Direct messages",
-                                    message = "Sign in with Google to start private conversations, share notes, and sync chats in real time.",
+                                    message = "Sign in with your Friends Account to start private conversations, share notes, and sync chats in real time.",
                                     icon = Icons.AutoMirrored.Outlined.Chat,
                                     firebaseConfigured = firebaseConfigured,
                                     onBack = { overlay = GuestOverlay.NONE },
                                     onSignIn = onRequestSignIn
                                 )
                                 GuestOverlay.NONE -> {
-                                    when (currentTab) {
-                                        GuestTab.HOME -> GuestHomeContent(
-                                            firebaseConfigured = firebaseConfigured,
-                                            onOpenNotifications = { overlay = GuestOverlay.NOTIFICATIONS },
-                                            onOpenMessages = { overlay = GuestOverlay.MESSAGES },
-                                            onOpenExplore = { currentTab = GuestTab.EXPLORE },
-                                            onOpenReels = { currentTab = GuestTab.REELS },
-                                            onRequestSignIn = onRequestSignIn
-                                        )
-                                        GuestTab.EXPLORE -> GuestExploreContent(
-                                            searchHistory = searchHistory,
-                                            firebaseConfigured = firebaseConfigured,
-                                            onAddSearch = { query ->
-                                                scope.launch { preferences.addSearchQuery(query) }
-                                            },
-                                            onClearHistory = {
-                                                scope.launch { preferences.clearSearchHistory() }
-                                            },
-                                            onRequestSignIn = onRequestSignIn
-                                        )
-                                        GuestTab.REELS -> GuestReelsContent(
-                                            firebaseConfigured = firebaseConfigured,
-                                            onRequestSignIn = onRequestSignIn
-                                        )
-                                        GuestTab.PROFILE -> GuestProfileContent(
-                                            themeMode = themeMode,
-                                            firebaseConfigured = firebaseConfigured,
-                                            onSelectTheme = { mode ->
-                                                scope.launch { preferences.setThemeMode(mode) }
-                                            },
-                                            onRequestSignIn = onRequestSignIn
-                                        )
-                                        GuestTab.CREATE -> Unit
+                                    AnimatedContent(
+                                        targetState = currentTab,
+                                        transitionSpec = {
+                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                        },
+                                        label = "guest_tab_transition"
+                                    ) { tab ->
+                                        when (tab) {
+                                            GuestTab.HOME -> GuestHomeContent(
+                                                firebaseConfigured = firebaseConfigured,
+                                                onOpenNotifications = { overlay = GuestOverlay.NOTIFICATIONS },
+                                                onOpenMessages = { overlay = GuestOverlay.MESSAGES },
+                                                onOpenExplore = { currentTab = GuestTab.EXPLORE },
+                                                onOpenReels = { currentTab = GuestTab.REELS },
+                                                onRequestSignIn = onRequestSignIn
+                                            )
+                                            GuestTab.EXPLORE -> GuestExploreContent(
+                                                searchHistory = searchHistory,
+                                                firebaseConfigured = firebaseConfigured,
+                                                onAddSearch = { query ->
+                                                    scope.launch { preferences.addSearchQuery(query) }
+                                                },
+                                                onClearHistory = {
+                                                    scope.launch { preferences.clearSearchHistory() }
+                                                },
+                                                onRequestSignIn = onRequestSignIn
+                                            )
+                                            GuestTab.REELS -> GuestReelsContent(
+                                                firebaseConfigured = firebaseConfigured,
+                                                onRequestSignIn = onRequestSignIn
+                                            )
+                                            GuestTab.PROFILE -> GuestProfileContent(
+                                                themeMode = themeMode,
+                                                firebaseConfigured = firebaseConfigured,
+                                                onSelectTheme = { mode ->
+                                                    scope.launch { preferences.setThemeMode(mode) }
+                                                },
+                                                onRequestSignIn = onRequestSignIn
+                                            )
+                                            GuestTab.CREATE -> Unit
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        if (!useRail && overlay == GuestOverlay.NONE) {
+                        if (!useSidebar && overlay == GuestOverlay.NONE) {
                             GuestBottomBar(
                                 currentTab = currentTab,
                                 darkStyle = isReelsDarkMode,
@@ -372,7 +385,7 @@ private fun GuestHomeContent(
                                 color = Color.White
                             )
                             Text(
-                                text = "Live feed posts, stories, and direct messages require a signed-in Google account.",
+                                text = "Live feed posts, stories, and direct messages require a Friends Account.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
@@ -397,7 +410,7 @@ private fun GuestHomeContent(
                         )
                         Text(
                             text = if (firebaseConfigured) {
-                                "Guest mode stays on this device with no account required. Sign in with Google anytime to load posts, follow friends, like, comment, and message."
+                                "Guest mode stays on this device with no account required. Log in with your Friends Account email anytime to load posts, follow friends, like, comment, and message."
                             } else {
                                 "This build does not include Firebase configuration yet. You can preview the app layout and appearance settings in guest mode."
                             },
@@ -418,7 +431,7 @@ private fun GuestHomeContent(
                                     .testTag("guest_home_sign_in_button")
                             ) {
                                 Text(
-                                    text = "Sign in with Google",
+                                    text = "Log in with Friends Account",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                                 )
                             }
@@ -579,7 +592,7 @@ private fun GuestExploreContent(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Live search across FriendsBook creators, hashtags, and posts requires Google Sign-In.",
+                            text = "Live search across FriendsBook creators, hashtags, and posts requires a Friends Account.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -596,7 +609,7 @@ private fun GuestExploreContent(
                                     .fillMaxWidth()
                                     .height(48.dp)
                             ) {
-                                Text("Sign in with Google")
+                                Text("Log in with Friends Account")
                             }
                         }
                     }
@@ -648,7 +661,7 @@ private fun GuestReelsContent(
                 color = Color.White
             )
             Text(
-                text = "Sign in with Google to watch, like, comment on, and share live vertical reels.",
+                text = "Log in with your Friends Account to watch, like, comment on, and share live vertical reels.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.78f),
                 textAlign = TextAlign.Center
@@ -667,7 +680,7 @@ private fun GuestReelsContent(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = "Sign in with Google",
+                        text = "Log in with Friends Account",
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
@@ -783,7 +796,7 @@ private fun GuestProfileContent(
                                 .testTag("guest_profile_sign_in_button")
                         ) {
                             Text(
-                                text = "Sign in with Google",
+                                text = "Log in with Friends Account",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
                             )
                         }
@@ -914,7 +927,7 @@ private fun GuestSignInPromptOverlay(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text("Sign in with Google")
+                        Text("Log in with Friends Account")
                     }
                 }
             }

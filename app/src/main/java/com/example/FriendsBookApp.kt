@@ -29,12 +29,15 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -67,7 +70,10 @@ import com.example.data.FriendsBookAiRepository
 import com.example.data.FriendsBookRepository
 import com.example.data.Post
 import com.example.data.ThemeMode
+import com.example.data.UiState
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.SidebarNavItem
+import com.example.ui.components.TabletNavigationSidebar
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateScreen
@@ -122,9 +128,11 @@ fun FriendsBookApp() {
     val persistedGuestMode by guestModeFlow.collectAsStateWithLifecycle(initialValue = false)
     var guestModeOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var returnedFromGuest by rememberSaveable { mutableStateOf(false) }
+    var pendingPreferredUsername by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAuthNotice by rememberSaveable { mutableStateOf<String?>(null) }
     val isGuestMode = guestModeOverride ?: persistedGuestMode
 
-    val hasGoogleServicesConfig = remember(context) {
+    val hasFirebaseConfig = remember(context) {
         val resId = context.resources.getIdentifier("google_app_id", "string", context.packageName)
         resId != 0 && runCatching { context.getString(resId) }.getOrNull().orEmpty().isNotBlank()
     }
@@ -166,7 +174,7 @@ fun FriendsBookApp() {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = if (!hasGoogleServicesConfig) {
+                        text = if (!hasFirebaseConfig) {
                             "FriendsBook needs Firebase configuration (app/google-services.json) in this build before sign-in can start."
                         } else {
                             "Unable to initialize FriendsBook services. Please restart the app."
@@ -237,6 +245,18 @@ fun FriendsBookApp() {
                         scope.launch { preferences.setGuestMode(false) }
                         currentUser = authInstance.currentUser ?: signedInUser
                     },
+                    onRegistered = { result ->
+                        pendingPreferredUsername = result.username
+                        pendingAuthNotice = if (result.verificationEmailSent) {
+                            "Welcome @${result.username}! A verification email was sent to your inbox."
+                        } else {
+                            "Welcome @${result.username}! You can request a verification email in Settings."
+                        }
+                        guestModeOverride = false
+                        returnedFromGuest = false
+                        scope.launch { preferences.setGuestMode(false) }
+                        currentUser = authInstance.currentUser ?: result.user
+                    },
                     onSkipSignIn = {
                         guestModeOverride = true
                         returnedFromGuest = false
@@ -292,16 +312,24 @@ fun FriendsBookApp() {
                             isVerifiedAdmin = isVerifiedAdmin,
                             repository = repository,
                             aiRepository = FriendsBookAiRepository(),
-                            preferences = preferences
+                            preferences = preferences,
+                            preferredUsername = pendingPreferredUsername,
+                            initialStatusMessage = pendingAuthNotice
                         )
                     }
                 }
             )
+            LaunchedEffect(uid) {
+                pendingPreferredUsername = null
+                pendingAuthNotice = null
+            }
             FriendsBookAuthenticatedShell(
                 viewModel = vm,
                 onSignedOut = {
                     guestModeOverride = false
                     returnedFromGuest = true
+                    pendingPreferredUsername = null
+                    pendingAuthNotice = null
                     scope.launch { preferences.setGuestMode(false) }
                     currentUser = null
                 }
@@ -348,37 +376,38 @@ private fun FriendsBookAuthenticatedShell(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                val useRail = maxWidth >= 600.dp
+                val useSidebar = maxWidth >= 600.dp
+                val expandedSidebar = maxWidth >= 840.dp
+                val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
+                val activeUsername = (profileState as? UiState.Success)?.data?.username
+                val sidebarItems = remember {
+                    MainTab.entries.map { tab ->
+                        SidebarNavItem(
+                            id = tab.name,
+                            label = tab.label,
+                            selectedIcon = tab.selectedIcon,
+                            unselectedIcon = tab.unselectedIcon,
+                            testTag = tab.testTag
+                        )
+                    }
+                }
 
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (useRail && overlay is OverlayRoute.None) {
-                        NavigationRail(
-                            containerColor = if (isReelsDarkMode) Color.Black else MaterialTheme.colorScheme.background,
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .windowInsetsPadding(WindowInsets.statusBars)
-                        ) {
-                            MainTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationRailItem(
-                                    selected = selected,
-                                    onClick = {
-                                        if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
-                                        else currentTab = tab
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
-                                            tint = if (isReelsDarkMode) Color.White
-                                            else MaterialTheme.colorScheme.onBackground
-                                        )
-                                    },
-                                    label = { Text(tab.label) },
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
+                    if (useSidebar && overlay is OverlayRoute.None) {
+                        TabletNavigationSidebar(
+                            items = sidebarItems,
+                            selectedId = currentTab.name,
+                            expanded = expandedSidebar,
+                            darkStyle = isReelsDarkMode,
+                            footerLabel = activeUsername?.let { "@$it" } ?: "Friends Account",
+                            footerSublabel = "Settings & privacy",
+                            onFooterClick = { overlay = OverlayRoute.Settings("menu") },
+                            onSelect = { id ->
+                                val tab = MainTab.valueOf(id)
+                                if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
+                                else currentTab = tab
                             }
-                        }
+                        )
                     }
 
                     Column(
@@ -422,50 +451,58 @@ private fun FriendsBookAuthenticatedShell(
                                     )
                                 }
                                 is OverlayRoute.None -> {
-                                    when (currentTab) {
-                                        MainTab.HOME -> HomeScreen(
-                                            viewModel = viewModel,
-                                            onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
-                                            onOpenNotifications = { overlay = OverlayRoute.Notifications },
-                                            onOpenMessages = { overlay = OverlayRoute.Messages() },
-                                            onOpenUserProfile = { uid ->
-                                                if (uid == viewModel.uid) {
-                                                    currentTab = MainTab.PROFILE
-                                                } else {
-                                                    overlay = OverlayRoute.Messages()
+                                    AnimatedContent(
+                                        targetState = currentTab,
+                                        transitionSpec = {
+                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                        },
+                                        label = "authenticated_tab_transition"
+                                    ) { tab ->
+                                        when (tab) {
+                                            MainTab.HOME -> HomeScreen(
+                                                viewModel = viewModel,
+                                                onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
+                                                onOpenNotifications = { overlay = OverlayRoute.Notifications },
+                                                onOpenMessages = { overlay = OverlayRoute.Messages() },
+                                                onOpenUserProfile = { uid ->
+                                                    if (uid == viewModel.uid) {
+                                                        currentTab = MainTab.PROFILE
+                                                    } else {
+                                                        overlay = OverlayRoute.Messages()
+                                                    }
                                                 }
-                                            }
-                                        )
-                                        MainTab.EXPLORE -> ExploreScreen(
-                                            viewModel = viewModel,
-                                            onOpenUserProfile = { uid ->
-                                                if (uid == viewModel.uid) currentTab = MainTab.PROFILE
-                                                else overlay = OverlayRoute.Messages()
-                                            },
-                                            onOpenPostComments = { post -> commentModalPost = post }
-                                        )
-                                        MainTab.REELS -> ReelsScreen(
-                                            viewModel = viewModel,
-                                            onOpenCreateReel = { overlay = OverlayRoute.Create("reel") },
-                                            onOpenAuthor = { uid ->
-                                                if (uid == viewModel.uid) currentTab = MainTab.PROFILE
-                                            }
-                                        )
-                                        MainTab.PROFILE -> ProfileScreen(
-                                            viewModel = viewModel,
-                                            onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
-                                            onOpenSettings = { overlay = OverlayRoute.Settings("menu") },
-                                            onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
-                                            onOpenPostComments = { post -> commentModalPost = post }
-                                        )
-                                        MainTab.CREATE -> Unit
+                                            )
+                                            MainTab.EXPLORE -> ExploreScreen(
+                                                viewModel = viewModel,
+                                                onOpenUserProfile = { uid ->
+                                                    if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                                    else overlay = OverlayRoute.Messages()
+                                                },
+                                                onOpenPostComments = { post -> commentModalPost = post }
+                                            )
+                                            MainTab.REELS -> ReelsScreen(
+                                                viewModel = viewModel,
+                                                onOpenCreateReel = { overlay = OverlayRoute.Create("reel") },
+                                                onOpenAuthor = { uid ->
+                                                    if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                                }
+                                            )
+                                            MainTab.PROFILE -> ProfileScreen(
+                                                viewModel = viewModel,
+                                                onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
+                                                onOpenSettings = { overlay = OverlayRoute.Settings("menu") },
+                                                onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
+                                                onOpenPostComments = { post -> commentModalPost = post }
+                                            )
+                                            MainTab.CREATE -> Unit
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Compact iOS-style bottom tab bar
-                        if (!useRail && overlay is OverlayRoute.None) {
+                        // Compact mobile bottom tab bar
+                        if (!useSidebar && overlay is OverlayRoute.None) {
                             FriendsBookBottomBar(
                                 currentTab = currentTab,
                                 darkStyle = isReelsDarkMode,

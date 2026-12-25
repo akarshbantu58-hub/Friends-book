@@ -28,6 +28,18 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         )
     )
 
+    companion object {
+        fun getFirestore(context: Context): FirebaseFirestore? = try {
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id)
+            )
+        } catch (_: Exception) {
+            null
+        } catch (_: LinkageError) {
+            null
+        }
+    }
+
     private val auth = Firebase.auth
 
     private fun requireUserId(): String =
@@ -49,7 +61,67 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
 
     // --- USER PROFILES & SETTINGS ---
 
-    suspend fun ensureUserProfile(): Result<UserProfile> {
+    suspend fun isUsernameAvailable(username: String, excludeUid: String? = null): Boolean {
+        val clean = normalizeFriendsUsername(username)
+        if (validateFriendsUsername(clean) != null) return false
+        val reservationSnap = db.collection("usernames").document(clean).get().await()
+        if (reservationSnap.exists()) {
+            val ownerId = reservationSnap.getString("userId")
+            return excludeUid != null && ownerId == excludeUid
+        }
+        val legacySnap = db.collection("users")
+            .whereEqualTo("privateAccount", false)
+            .whereEqualTo("username", clean)
+            .limit(1)
+            .get()
+            .await()
+        if (!legacySnap.isEmpty) {
+            val existingUid = legacySnap.documents.first().id
+            return excludeUid != null && existingUid == excludeUid
+        }
+        return true
+    }
+
+    suspend fun reserveUsername(uid: String, username: String): Result<String> {
+        val clean = normalizeFriendsUsername(username)
+        validateFriendsUsername(clean)?.let { return Result.failure(IllegalArgumentException(it)) }
+        return try {
+            val ref = db.collection("usernames").document(clean)
+            val snap = ref.get().await()
+            if (snap.exists() && snap.getString("userId") != uid) {
+                return Result.failure(IllegalStateException("That username is already taken. Choose another."))
+            }
+            if (!snap.exists()) {
+                ref.set(
+                    mapOf(
+                        "userId" to uid,
+                        "username" to clean,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(clean)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "usernames/$clean")
+            Result.failure(IllegalStateException("That username is already taken or unavailable."))
+        }
+    }
+
+    suspend fun releaseUsername(uid: String, username: String) {
+        val clean = normalizeFriendsUsername(username)
+        if (validateFriendsUsername(clean) != null) return
+        runCatching {
+            val ref = db.collection("usernames").document(clean)
+            val snap = ref.get().await()
+            if (snap.exists() && snap.getString("userId") == uid) {
+                ref.delete().await()
+            }
+        }
+    }
+
+    suspend fun ensureUserProfile(preferredUsername: String? = null): Result<UserProfile> {
         var path = "users/unauthenticated"
         return try {
             val user = auth.currentUser
@@ -60,18 +132,34 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
             val snap = docRef.get().await()
             if (snap.exists()) {
                 val existing = snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                if (existing != null) return Result.success(existing)
+                if (existing != null) {
+                    // Ensure legacy or freshly created profile owns its /usernames reservation.
+                    runCatching { reserveUsername(uid, existing.username) }
+                    return Result.success(existing)
+                }
             }
-            val rawName = user.displayName?.takeIf { it.isNotBlank() } ?: "FriendsBook User"
-            val baseHandle = rawName.lowercase()
+            val candidateRaw = preferredUsername?.takeIf { it.isNotBlank() }
+                ?: user.displayName?.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+                ?: "member"
+            val normalizedCandidate = normalizeFriendsUsername(candidateRaw)
                 .replace(Regex("[^a-z0-9._]"), "")
-                .take(18)
-                .ifBlank { "member" }
-            val username = "${baseHandle}_${uid.takeLast(4).lowercase()}"
+                .take(30)
+                .let { if (it.length >= 3) it else "${it.ifBlank { "member" }}_${uid.takeLast(4).lowercase()}" }
+                .take(30)
+
+            val finalUsername = if (reserveUsername(uid, normalizedCandidate).isSuccess) {
+                normalizedCandidate
+            } else {
+                val fallback = "${normalizedCandidate.take(24)}_${uid.takeLast(5).lowercase()}".take(30)
+                reserveUsername(uid, fallback).getOrDefault(fallback)
+            }
+            val displayName = (user.displayName?.takeIf { it.isNotBlank() } ?: finalUsername).take(50)
+
             val profileMap = mapOf(
                 "userId" to uid,
-                "username" to username.take(30),
-                "displayName" to rawName.take(50),
+                "username" to finalUsername,
+                "displayName" to displayName,
                 "bio" to "Sharing moments on FriendsBook",
                 "website" to "",
                 "avatarUrl" to (user.photoUrl?.toString() ?: ""),
@@ -105,7 +193,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
 
             val created = docRef.get().await()
                 .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                ?: UserProfile(id = uid, userId = uid, username = username, displayName = rawName)
+                ?: UserProfile(id = uid, userId = uid, username = finalUsername, displayName = displayName)
             Result.success(created)
         } catch (e: CancellationException) {
             throw e
@@ -160,11 +248,23 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         var path = "users/unauthenticated"
         return try {
             val uid = requireUserId()
-            val cleanUser = username.trim().lowercase().replace(Regex("[^a-z0-9._]"), "")
-            require(cleanUser.length in 3..30) { "Username must be 3–30 characters (letters, numbers, . or _)." }
+            val cleanUser = normalizeFriendsUsername(username)
+            validateFriendsUsername(cleanUser)?.let { throw IllegalArgumentException(it) }
             require(displayName.trim().length in 1..50) { "Display name must be 1–50 characters." }
             path = "users/$uid"
-            db.collection("users").document(uid).update(
+
+            val userRef = db.collection("users").document(uid)
+            val currentSnap = userRef.get().await()
+            val previousUsername = currentSnap.getString("username")?.let(::normalizeFriendsUsername)
+
+            if (previousUsername != cleanUser) {
+                if (!isUsernameAvailable(cleanUser, excludeUid = uid)) {
+                    throw IllegalStateException("That username is already taken. Choose another.")
+                }
+                reserveUsername(uid, cleanUser).getOrThrow()
+            }
+
+            userRef.update(
                 mapOf(
                     "username" to cleanUser,
                     "displayName" to displayName.trim(),
@@ -174,6 +274,10 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+
+            if (!previousUsername.isNullOrBlank() && previousUsername != cleanUser) {
+                releaseUsername(uid, previousUsername)
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -181,6 +285,17 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun deleteAccountData(uid: String, username: String?) {
+        val userRef = db.collection("users").document(uid)
+        val resolvedUsername = username?.takeIf { it.isNotBlank() }
+            ?: runCatching { userRef.get().await().getString("username") }.getOrNull()
+        if (!resolvedUsername.isNullOrBlank()) {
+            releaseUsername(uid, resolvedUsername)
+        }
+        runCatching { userRef.collection("private").document("settings").delete().await() }
+        runCatching { userRef.delete().await() }
     }
 
     suspend fun updatePrivateSettings(updates: Map<String, Any>): Result<Unit> {

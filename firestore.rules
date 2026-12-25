@@ -21,6 +21,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidUsernameId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 30 && id.matches('^[a-z0-9._]{3,30}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -234,6 +238,21 @@ service cloud.firestore {
     match /admins/{adminUid} {
       allow get: if isSignedIn() && isValidId(adminUid) && request.auth.uid == adminUid;
       allow list, create, update, delete: if false;
+    }
+
+    // --- USERNAMES (unique lowercase handle reservations) ---
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsernameId(username);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidUsernameId(username) &&
+        incoming().userId == request.auth.uid &&
+        incoming().username == username &&
+        incoming().keys().hasAll(['userId', 'username', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'createdAt']) &&
+        isTimestampValid(incoming().createdAt);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidUsernameId(username) &&
+        (existing().userId == request.auth.uid || isAdmin());
     }
 
     // --- USERS (public social profiles, zero PII) ---

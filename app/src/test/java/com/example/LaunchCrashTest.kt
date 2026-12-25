@@ -35,7 +35,7 @@ class LaunchCrashTest {
         assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher))
         assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_round))
 
-        composeRule.onNodeWithText("Email address").assertIsDisplayed()
+        composeRule.onNodeWithText("Email address").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Log in").performScrollTo().assertIsDisplayed()
     }
 }

@@ -22,16 +22,21 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -46,8 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ThemeMode
@@ -57,6 +65,7 @@ import com.example.ui.components.HairlineDivider
 import com.example.ui.theme.ActionBlue
 import com.example.ui.theme.HeartRed
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.FriendsBookViewModel
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -78,9 +87,15 @@ fun SettingsScreen(
 
     val profile = (profileState as? UiState.Success)?.data
     val publicPosts = (publicPostsState as? UiState.Success)?.data ?: emptyList()
+    val accountEmail by viewModel.accountEmail.collectAsStateWithLifecycle()
+    val isEmailVerified by viewModel.isEmailVerified.collectAsStateWithLifecycle()
 
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var deletePassword by remember { mutableStateOf("") }
+    var deleteError by remember { mutableStateOf<String?>(null) }
+    var deleteInProgress by remember { mutableStateOf(false) }
     val signOutInFlight = remember { AtomicBoolean(false) }
 
     BackHandler {
@@ -367,6 +382,82 @@ fun SettingsScreen(
                     contentPadding = PaddingValues(vertical = 8.dp)
                 ) {
                     item {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isEmailVerified) Icons.Outlined.MarkEmailRead else Icons.Outlined.MarkEmailUnread,
+                                        contentDescription = if (isEmailVerified) "Verified email" else "Unverified email",
+                                        tint = if (isEmailVerified) SuccessGreen else WarningAmber,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Friends Account",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = if (isEmailVerified) "Verified" else "Unverified",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isEmailVerified) SuccessGreen else WarningAmber
+                                    )
+                                }
+                                Text(
+                                    text = buildString {
+                                        if (accountEmail.isNotBlank()) append(accountEmail)
+                                        profile?.username?.takeIf { it.isNotBlank() }?.let { handle ->
+                                            if (isNotEmpty()) append(" • ")
+                                            append("@$handle")
+                                        }
+                                    }.ifBlank { "Signed in" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (!isEmailVerified) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.resendVerificationEmail() },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("settings_resend_verification_button")
+                                        ) {
+                                            Text("Resend email", maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.refreshVerificationStatus() },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("settings_refresh_verification_button")
+                                        ) {
+                                            Text("I verified", maxLines = 1)
+                                        }
+                                    }
+                                }
+                                TextButton(
+                                    onClick = { viewModel.sendPasswordResetForCurrentUser() },
+                                    modifier = Modifier.testTag("settings_password_reset_button")
+                                ) {
+                                    Text("Send password reset email", color = ActionBlue)
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         SettingsRow(Icons.Outlined.PersonOutline, "Edit profile") { section = "edit_profile" }
                         SettingsRow(Icons.Outlined.Lock, "Privacy, comments & hidden words") { section = "privacy" }
                         SettingsRow(Icons.Outlined.Notifications, "Notification preferences") { section = "privacy" }
@@ -426,7 +517,8 @@ fun SettingsScreen(
                                         inFlightGuard = signOutInFlight
                                     )
                                 }
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("settings_logout_button"),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -442,6 +534,31 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
                             )
                         }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    deletePassword = ""
+                                    deleteError = null
+                                    showDeleteDialog = true
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("settings_delete_account_button"),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = "Delete Friends Account",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
                     }
                 }
             }
@@ -455,6 +572,84 @@ fun SettingsScreen(
             onSubmit = { reason, details ->
                 viewModel.submitReport("user", viewModel.uid, reason, details)
                 showReportDialog = false
+            }
+        )
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!deleteInProgress) showDeleteDialog = false },
+            title = { Text("Delete Friends Account?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This permanently removes your Friends Account, reserved username, and private settings. Enter your password to confirm.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = deletePassword,
+                        onValueChange = {
+                            deletePassword = it
+                            deleteError = null
+                        },
+                        label = { Text("Current password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        enabled = !deleteInProgress,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("delete_account_password_field")
+                    )
+                    if (!deleteError.isNullOrBlank()) {
+                        Text(
+                            text = deleteError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !deleteInProgress,
+                    colors = ButtonDefaults.buttonColors(containerColor = HeartRed, contentColor = Color.White),
+                    onClick = {
+                        deleteError = null
+                        deleteInProgress = true
+                        viewModel.deleteAccount(
+                            password = deletePassword,
+                            onDeleted = {
+                                deleteInProgress = false
+                                showDeleteDialog = false
+                                onSignedOut()
+                            },
+                            onError = { msg ->
+                                deleteInProgress = false
+                                deleteError = msg
+                            }
+                        )
+                    },
+                    modifier = Modifier.testTag("delete_account_confirm_button")
+                ) {
+                    if (deleteInProgress) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text("Delete")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deleteInProgress,
+                    onClick = { showDeleteDialog = false }
+                ) {
+                    Text("Cancel")
+                }
             }
         )
     }

@@ -1,16 +1,24 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.createFriendsAccount
+import com.example.data.deleteFriendsAccount
+import com.example.data.normalizeFriendsUsername
+import com.example.data.sendFriendsPasswordReset
 import com.example.data.signInToFriendsAccount
 import com.example.data.signOutFromFriendsBook
+import com.example.data.validateFriendsEmail
+import com.example.data.validateFriendsPassword
+import com.example.data.validateFriendsUsername
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
@@ -45,27 +53,47 @@ class AuthFlowTest {
     }
 
     @Test
-    fun friendsAccountScreen_displaysEmailPasswordAndGuestOptions() {
+    fun friendsAccountScreen_displaysEmailPasswordForgotAndGuestWithoutGoogle() {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("FriendsBook").assertIsDisplayed()
         composeRule.onNodeWithText("Email address").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Password").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("friends_forgot_password_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Log in").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("friends_auth_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("skip_sign_in_button").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Google", substring = true, ignoreCase = true)
+            .assertCountEquals(0)
     }
 
     @Test
-    fun createAccountSwitch_displaysUsernameAndCreateButton() {
+    fun createAccountSwitch_displaysUsernameConfirmPasswordAndCreateButton() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("friends_auth_switch").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("friends_username_field").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("friends_confirm_password_field").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Create Friends Account").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun accountInputValidation_rejectsInvalidEmailWithoutStartingNetworkRequest() = runTest {
+    fun pureValidators_enforceEmailUsernameAndPasswordRules() {
+        assertEquals("alice.photo", normalizeFriendsUsername(" @Alice.Photo "))
+        assertNull(validateFriendsEmail("alice@example.com"))
+        assertNotNull(validateFriendsEmail("not-an-email"))
+        assertNotNull(validateFriendsEmail("   "))
+
+        assertNull(validateFriendsUsername("alice.photo_1"))
+        assertNotNull(validateFriendsUsername("ab"))
+        assertNotNull(validateFriendsUsername("bad name!"))
+
+        assertNull(validateFriendsPassword("secret123", "secret123"))
+        assertNotNull(validateFriendsPassword("12345", "12345"))
+        assertNotNull(validateFriendsPassword("secret123", "different"))
+    }
+
+    @Test
+    fun accountInputValidation_rejectsInvalidInputsWithoutStartingNetworkRequest() = runTest {
         var createError: String? = null
         val createGuard = AtomicBoolean(false)
         val createJob = createFriendsAccount(
@@ -75,12 +103,28 @@ class AuthFlowTest {
             scope = this,
             onSuccess = { error("Invalid email must not create an account") },
             onError = { createError = it },
-            inFlightGuard = createGuard
+            inFlightGuard = createGuard,
+            confirmPassword = "validPassword123"
         )
         assertNull(createJob)
         assertNotNull(createError)
         assertTrue(createError!!.contains("email", ignoreCase = true))
         assertFalse(createGuard.get())
+
+        var mismatchError: String? = null
+        val mismatchJob = createFriendsAccount(
+            email = "alice@example.com",
+            password = "validPassword123",
+            username = "alice.photo",
+            scope = this,
+            onSuccess = { error("Mismatched passwords must not create an account") },
+            onError = { mismatchError = it },
+            inFlightGuard = AtomicBoolean(false),
+            confirmPassword = "otherPassword456"
+        )
+        assertNull(mismatchJob)
+        assertNotNull(mismatchError)
+        assertTrue(mismatchError!!.contains("match", ignoreCase = true))
 
         var loginError: String? = null
         val loginGuard = AtomicBoolean(false)
@@ -96,6 +140,34 @@ class AuthFlowTest {
         assertNotNull(loginError)
         assertTrue(loginError!!.contains("email", ignoreCase = true))
         assertFalse(loginGuard.get())
+
+        var resetError: String? = null
+        val resetGuard = AtomicBoolean(false)
+        val resetJob = sendFriendsPasswordReset(
+            email = "bad",
+            scope = this,
+            onSuccess = { error("Invalid email must not request reset") },
+            onError = { resetError = it },
+            inFlightGuard = resetGuard
+        )
+        assertNull(resetJob)
+        assertNotNull(resetError)
+        assertFalse(resetGuard.get())
+
+        var deleteError: String? = null
+        val deleteGuard = AtomicBoolean(false)
+        val deleteJob = deleteFriendsAccount(
+            password = "",
+            scope = this,
+            deleteUserData = { error("Must not delete data without password") },
+            onDeleted = { error("Must not delete account without password") },
+            onError = { deleteError = it },
+            inFlightGuard = deleteGuard
+        )
+        assertNull(deleteJob)
+        assertNotNull(deleteError)
+        assertTrue(deleteError!!.contains("password", ignoreCase = true))
+        assertFalse(deleteGuard.get())
     }
 
     @Test
@@ -114,7 +186,7 @@ class AuthFlowTest {
     }
 
     @Test
-    fun skipSignIn_entersGuestModeAllowsTabNavigationAndExitsToAuth() {
+    fun skipSignIn_entersGuestModeUsesFriendsAccountCopyAndExitsToAuth() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("skip_sign_in_button").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -122,18 +194,26 @@ class AuthFlowTest {
         assertNull(Firebase.auth.currentUser)
         composeRule.onNodeWithTag("guest_mode_badge").assertIsDisplayed()
         composeRule.onNodeWithText("Browsing as Guest").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Google", substring = true, ignoreCase = true)
+            .assertCountEquals(0)
 
         composeRule.onNodeWithTag("nav_explore").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_search_input").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Google", substring = true, ignoreCase = true)
+            .assertCountEquals(0)
 
         composeRule.onNodeWithTag("nav_reels").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Reels").assertIsDisplayed()
+        composeRule.onNodeWithText("Log in with your Friends Account to watch, like, comment on, and share live vertical reels.").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Google", substring = true, ignoreCase = true)
+            .assertCountEquals(0)
 
         composeRule.onNodeWithTag("nav_profile").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("guest_profile_sign_in_button").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Google", substring = true, ignoreCase = true)
+            .assertCountEquals(0)
         composeRule.onNodeWithTag("exit_guest_mode_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,15 +20,19 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -45,23 +50,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.testTag
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.FriendsAccountRegistrationResult
+import com.example.data.FriendsBookRepository
 import com.example.data.createFriendsAccount
 import com.example.data.sendFriendsPasswordReset
 import com.example.data.signInToFriendsAccount
-import com.google.firebase.auth.FirebaseUser
-import kotlinx.coroutines.Job
-import java.util.concurrent.atomic.AtomicBoolean
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
 import com.example.ui.theme.ActionBlue
@@ -69,21 +74,31 @@ import com.example.ui.theme.StoryAmber
 import com.example.ui.theme.StoryCoral
 import com.example.ui.theme.StoryMagenta
 import com.example.ui.theme.StoryPlum
+import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.Job
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun AuthScreen(
     onAuthSuccess: (FirebaseUser) -> Unit,
+    onRegistered: ((FriendsAccountRegistrationResult) -> Unit)? = null,
     onSkipSignIn: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    val firestore = remember(context) { FriendsBookRepository.getFirestore(context) }
+
     var isCreateAccount by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
     val authInFlight = remember { AtomicBoolean(false) }
+    val resetInFlight = remember { AtomicBoolean(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -169,31 +184,48 @@ fun AuthScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = if (isCreateAccount) "Start with your email, password and a unique username." else "Log in to continue to your Friends world.",
+                    text = if (isCreateAccount) {
+                        "Start with your email, password, and a unique username."
+                    } else {
+                        "Log in with your Friends Account email and password."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 5.dp, bottom = 16.dp)
                 )
 
-                if (isCreateAccount) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        modifier = Modifier.fillMaxWidth().testTag("friends_username_field"),
-                        label = { Text("Choose a username") },
-                        placeholder = { Text("yourname") },
-                        leadingIcon = { Text("@", fontWeight = FontWeight.SemiBold) },
-                        singleLine = true,
-                        enabled = !isLoading
-                    )
-                    Spacer(Modifier.height(10.dp))
+                AnimatedVisibility(visible = isCreateAccount) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = username,
+                            onValueChange = {
+                                username = it.lowercase()
+                                errorMessage = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("friends_username_field"),
+                            label = { Text("Choose a username") },
+                            placeholder = { Text("yourname") },
+                            leadingIcon = { Text("@", fontWeight = FontWeight.SemiBold) },
+                            supportingText = { Text("3–30 characters: lowercase letters, numbers, . or _") },
+                            singleLine = true,
+                            enabled = !isLoading
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
                 }
 
                 OutlinedTextField(
                     value = email,
-                    onValueChange = { email = it },
-                    modifier = Modifier.fillMaxWidth().testTag("friends_email_field"),
+                    onValueChange = {
+                        email = it
+                        errorMessage = null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("friends_email_field"),
                     label = { Text("Email address") },
                     placeholder = { Text("you@example.com") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -203,14 +235,51 @@ fun AuthScreen(
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = password,
-                    onValueChange = { password = it },
-                    modifier = Modifier.fillMaxWidth().testTag("friends_password_field"),
+                    onValueChange = {
+                        password = it
+                        errorMessage = null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("friends_password_field"),
                     label = { Text("Password") },
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    supportingText = if (isCreateAccount) {
+                        { Text("At least 6 characters") }
+                    } else null,
                     singleLine = true,
                     enabled = !isLoading
                 )
+
+                AnimatedVisibility(visible = isCreateAccount) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = {
+                                confirmPassword = it
+                                errorMessage = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("friends_confirm_password_field"),
+                            label = { Text("Confirm password") },
+                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true,
+                            enabled = !isLoading
+                        )
+                    }
+                }
 
                 if (!isCreateAccount) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -230,18 +299,22 @@ fun AuthScreen(
                                     onError = {
                                         isLoading = false
                                         errorMessage = it
-                                    }
+                                    },
+                                    inFlightGuard = resetInFlight
                                 )
                                 if (job == null) isLoading = false
-                            }
+                            },
+                            modifier = Modifier.testTag("friends_forgot_password_button")
                         ) { Text("Forgot password?") }
                     }
                 } else {
                     Text(
-                        text = "Your username will become part of your Friends identity.",
+                        text = "We'll check username availability and send a verification email to your inbox.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
                     )
                 }
 
@@ -258,15 +331,21 @@ fun AuthScreen(
                                 password = password,
                                 username = username,
                                 scope = scope,
-                                onSuccess = { user ->
+                                onSuccess = { result ->
                                     isLoading = false
-                                    onAuthSuccess(user)
+                                    if (onRegistered != null) {
+                                        onRegistered(result)
+                                    } else {
+                                        onAuthSuccess(result.user)
+                                    }
                                 },
                                 onError = {
                                     isLoading = false
                                     errorMessage = it
                                 },
-                                inFlightGuard = authInFlight
+                                inFlightGuard = authInFlight,
+                                confirmPassword = confirmPassword,
+                                firestore = firestore
                             )
                         } else {
                             signInToFriendsAccount(
@@ -289,7 +368,10 @@ fun AuthScreen(
                     enabled = !isLoading,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ActionBlue, contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("friends_auth_submit")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("friends_auth_submit")
                 ) {
                     if (isLoading) {
                         CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
@@ -304,24 +386,51 @@ fun AuthScreen(
                     enabled = !isLoading,
                     onClick = {
                         isCreateAccount = !isCreateAccount
+                        confirmPassword = ""
                         errorMessage = null
                         infoMessage = null
                     },
-                    modifier = Modifier.fillMaxWidth().testTag("friends_auth_switch")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("friends_auth_switch")
                 ) {
                     Text(if (isCreateAccount) "Already have an account? Log in" else "New to Friends? Create an account")
                 }
 
                 if (!errorMessage.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("friends_auth_error")
+                    ) {
+                        Text(
+                            errorMessage.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
                 if (!infoMessage.isNullOrBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(infoMessage.orEmpty(), color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("friends_auth_info")
+                    ) {
+                        Text(
+                            infoMessage.orEmpty(),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
 
@@ -329,7 +438,9 @@ fun AuthScreen(
                     TextButton(
                         onClick = onSkipSignIn,
                         enabled = !isLoading,
-                        modifier = Modifier.fillMaxWidth().testTag("skip_sign_in_button")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("skip_sign_in_button")
                     ) { Text("Continue as Guest", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
 

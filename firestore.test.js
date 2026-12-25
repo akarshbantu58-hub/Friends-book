@@ -281,3 +281,55 @@ test("Reports allow user creation but only verified admin can read or resolve", 
     verifiedAdminDb.collection("reports").doc("rep_1").update({ status: "resolved" })
   );
 });
+
+test("Username reservations enforce uniqueness, ownership, and prevent listing", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const now = new Date(Date.now() - 2000);
+
+  await assertFails(unauthDb.collection("usernames").doc("alice.photo").get());
+  await assertFails(aliceDb.collection("usernames").get());
+
+  // Invalid username characters or too short rejected
+  await assertFails(
+    aliceDb.collection("usernames").doc("ab").set({
+      userId: ALICE_UID,
+      username: "ab",
+      createdAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("usernames").doc("Alice_Photo").set({
+      userId: ALICE_UID,
+      username: "Alice_Photo",
+      createdAt: now,
+    })
+  );
+
+  // Alice reserves alice.photo (supports dots and underscores)
+  await assertSucceeds(
+    aliceDb.collection("usernames").doc("alice.photo").set({
+      userId: ALICE_UID,
+      username: "alice.photo",
+      createdAt: now,
+    })
+  );
+
+  // Signed-in users can check availability via direct get
+  await assertSucceeds(bobDb.collection("usernames").doc("alice.photo").get());
+
+  // Bob cannot overwrite or delete Alice's username
+  await assertFails(
+    bobDb.collection("usernames").doc("alice.photo").set({
+      userId: BOB_UID,
+      username: "alice.photo",
+      createdAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("usernames").doc("alice.photo").delete());
+
+  // Alice can release her own username (e.g., rename or account deletion)
+  await assertSucceeds(aliceDb.collection("usernames").doc("alice.photo").delete());
+});
+

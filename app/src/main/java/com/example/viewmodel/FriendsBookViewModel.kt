@@ -34,12 +34,22 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import com.example.data.deleteFriendsAccount
+import com.example.data.reloadFriendsAccount
+import com.example.data.resendFriendsVerificationEmail
+import com.example.data.sendFriendsPasswordReset
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import java.util.concurrent.atomic.AtomicBoolean
+
 class FriendsBookViewModel(
     val uid: String,
     val isVerifiedAdmin: Boolean,
     private val repository: FriendsBookRepository,
     private val aiRepository: FriendsBookAiRepository,
-    private val preferences: AppPreferences
+    private val preferences: AppPreferences,
+    private val preferredUsername: String? = null,
+    initialStatusMessage: String? = null
 ) : ViewModel() {
 
     private fun <T> Flow<T>.toUiState(fallbackMessage: String): StateFlow<UiState<T>> =
@@ -218,8 +228,21 @@ class FriendsBookViewModel(
     private val _seenStoryIds = MutableStateFlow<Set<String>>(emptySet())
     val seenStoryIds: StateFlow<Set<String>> = _seenStoryIds.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow<String?>(null)
+    private val _statusMessage = MutableStateFlow<String?>(initialStatusMessage)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _isEmailVerified = MutableStateFlow(
+        runCatching { Firebase.auth.currentUser?.isEmailVerified ?: false }.getOrDefault(false)
+    )
+    val isEmailVerified: StateFlow<Boolean> = _isEmailVerified.asStateFlow()
+
+    private val _accountEmail = MutableStateFlow(
+        runCatching { Firebase.auth.currentUser?.email.orEmpty() }.getOrDefault("")
+    )
+    val accountEmail: StateFlow<String> = _accountEmail.asStateFlow()
+
+    private val deleteAccountGuard = AtomicBoolean(false)
+    private val resetPasswordGuard = AtomicBoolean(false)
 
     private val _aiCaptionState = MutableStateFlow<AiUiState<AiCaptionResult>>(AiUiState.Idle)
     val aiCaptionState: StateFlow<AiUiState<AiCaptionResult>> = _aiCaptionState.asStateFlow()
@@ -238,7 +261,7 @@ class FriendsBookViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureUserProfile().onFailure { e ->
+            repository.ensureUserProfile(preferredUsername = preferredUsername).onFailure { e ->
                 _statusMessage.value = e.localizedMessage ?: "Could not initialize profile."
             }
         }
@@ -246,6 +269,71 @@ class FriendsBookViewModel(
 
     fun clearStatusMessage() {
         _statusMessage.value = null
+    }
+
+    fun resendVerificationEmail() {
+        viewModelScope.launch {
+            resendFriendsVerificationEmail()
+                .onSuccess {
+                    _statusMessage.value = "Verification email sent. Check your inbox."
+                }
+                .onFailure { e ->
+                    _statusMessage.value = e.message ?: "Couldn't send verification email."
+                }
+        }
+    }
+
+    fun refreshVerificationStatus() {
+        viewModelScope.launch {
+            reloadFriendsAccount()
+                .onSuccess { verified ->
+                    _isEmailVerified.value = verified
+                    _statusMessage.value = if (verified) {
+                        "Your email address is verified."
+                    } else {
+                        "Email not verified yet. Open the link in your inbox and try again."
+                    }
+                }
+                .onFailure { e ->
+                    _statusMessage.value = e.message ?: "Couldn't refresh account status."
+                }
+        }
+    }
+
+    fun sendPasswordResetForCurrentUser() {
+        val email = _accountEmail.value
+        sendFriendsPasswordReset(
+            email = email,
+            scope = viewModelScope,
+            onSuccess = {
+                _statusMessage.value = "Password reset email sent to $email."
+            },
+            onError = { msg ->
+                _statusMessage.value = msg
+            },
+            inFlightGuard = resetPasswordGuard
+        )
+    }
+
+    fun deleteAccount(
+        password: String,
+        onDeleted: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val username = (currentUserProfile.value as? UiState.Success)?.data?.username
+        deleteFriendsAccount(
+            password = password,
+            scope = viewModelScope,
+            deleteUserData = { targetUid ->
+                repository.deleteAccountData(targetUid, username)
+            },
+            onDeleted = {
+                _statusMessage.value = "Your Friends Account has been deleted."
+                onDeleted()
+            },
+            onError = onError,
+            inFlightGuard = deleteAccountGuard
+        )
     }
 
     fun activeProfile(): UserProfile {
