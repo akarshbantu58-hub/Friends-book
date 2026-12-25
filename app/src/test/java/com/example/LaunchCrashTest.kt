@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.FirebaseApp
@@ -35,6 +36,6 @@ class LaunchCrashTest {
         assertNotNull(ContextCompat.getDrawable(context, R.mipmap.ic_launcher_round))
 
         composeRule.onNodeWithText("Email address").assertIsDisplayed()
-        composeRule.onNodeWithText("Log in").assertIsDisplayed()
+        composeRule.onNodeWithText("Log in").performScrollTo().assertIsDisplayed()
     }
 }
