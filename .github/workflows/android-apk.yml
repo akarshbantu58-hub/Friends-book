@@ -63,19 +63,8 @@ jobs:
               ]
               print(f"::error::Firebase package mismatch. Expected {expected}; found {found}")
               sys.exit(1)
-          oauth_clients = matching[0].get("oauth_client", [])
-          web_clients = [c.get("client_id") for c in oauth_clients if c.get("client_type") == 3 and c.get("client_id")]
-          if not web_clients:
-              print("::error::No Web OAuth client (client_type=3) found for package in app/google-services.json. Enable Google Sign-In in Firebase Console and re-download google-services.json.")
-              sys.exit(1)
-          android_hashes = sorted({
-              c.get("android_info", {}).get("certificate_hash", "").lower()
-              for c in oauth_clients
-              if c.get("client_type") == 1 and c.get("android_info", {}).get("certificate_hash")
-          })
           print(f"Firebase config validated for package: {expected}")
-          print(f"Registered Web Client ID present: yes (count={len(web_clients)})")
-          print(f"Registered Android SHA-1 hashes in google-services.json: {android_hashes or 'NONE'}")
+          print("Google OAuth client is not required: Friends Book now uses email/password authentication.")
           PY
           test -s app/src/main/res/values/firebase_applet_config.xml
 
