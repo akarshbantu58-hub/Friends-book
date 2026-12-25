@@ -49,7 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ThemeMode
 import com.example.data.UiState
@@ -68,17 +67,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onSignedOut: () -> Unit
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        try {
-            CredentialManager.create(context)
-        } catch (_: Exception) {
-            null
-        } catch (_: LinkageError) {
-            null
-        }
-    }
 
     val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
     val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
@@ -432,7 +421,6 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     signOutFromFriendsBook(
-                                        credentialManager = credentialManager,
                                         scope = scope,
                                         onSignOutComplete = onSignedOut,
                                         inFlightGuard = signOutInFlight
