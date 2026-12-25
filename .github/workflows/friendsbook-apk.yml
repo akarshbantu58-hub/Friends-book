@@ -134,11 +134,24 @@ jobs:
 
       - name: Run unit tests
         shell: bash
-        run: ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            echo "Unit test attempt $attempt of 3"
+            if ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle test run failed; waiting before retry in case Maven Central is rate-limiting downloads."
+              sleep 20
+            fi
+          done
+          echo "::error::Unit tests failed after three attempts."
+          exit 1
 
       - name: Build debug APK
         shell: bash
-        run: ./gradlew --no-daemon --stacktrace --build-cache :app:assembleDebug
+        run: ./gradlew --no-daemon --no-configuration-cache --stacktrace --build-cache :app:assembleDebug
 
       - name: Verify APK package, signature and DEX
         shell: bash
