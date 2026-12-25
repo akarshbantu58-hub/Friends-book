@@ -1,5 +1,6 @@
 package com.example
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -44,6 +47,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +73,13 @@ import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateScreen
 import com.example.ui.screens.DirectMessagesScreen
 import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.GuestShellScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReelsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.ActionBlue
 import com.example.ui.theme.FriendsBookTheme
 import com.example.viewmodel.FriendsBookViewModel
 import com.google.firebase.Firebase
@@ -80,6 +87,8 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.launch
 
 private enum class MainTab(
     val label: String,
@@ -105,6 +114,16 @@ private sealed interface OverlayRoute {
 @Composable
 fun FriendsBookApp() {
     val context = LocalContext.current.applicationContext
+    val scope = rememberCoroutineScope()
+    val preferences = remember(context) { AppPreferences(context) }
+    val guestModeFlow = remember(preferences) {
+        preferences.isGuestMode.catch { emit(false) }
+    }
+    val persistedGuestMode by guestModeFlow.collectAsStateWithLifecycle(initialValue = false)
+    var guestModeOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var returnedFromGuest by rememberSaveable { mutableStateOf(false) }
+    val isGuestMode = guestModeOverride ?: persistedGuestMode
+
     val hasGoogleServicesConfig = remember(context) {
         val resId = context.resources.getIdentifier("google_app_id", "string", context.packageName)
         resId != 0 && runCatching { context.getString(resId) }.getOrNull().orEmpty().isNotBlank()
@@ -123,16 +142,28 @@ fun FriendsBookApp() {
     }
 
     if (authInstance == null) {
+        if (isGuestMode) {
+            GuestShellScreen(
+                preferences = preferences,
+                firebaseConfigured = false,
+                onRequestSignIn = {
+                    guestModeOverride = false
+                    scope.launch { preferences.setGuestMode(false) }
+                }
+            )
+            return
+        }
         FriendsBookTheme {
             Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background
             ) {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(24.dp),
-                    contentAlignment = Alignment.Center
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = if (!hasGoogleServicesConfig) {
@@ -143,6 +174,22 @@ fun FriendsBookApp() {
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
+                    Button(
+                        onClick = {
+                            guestModeOverride = true
+                            scope.launch { preferences.setGuestMode(true) }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ActionBlue,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .padding(top = 16.dp)
+                            .height(48.dp)
+                            .testTag("skip_sign_in_button")
+                    ) {
+                        Text("Continue as Guest")
+                    }
                 }
             }
         }
@@ -153,16 +200,51 @@ fun FriendsBookApp() {
 
     DisposableEffect(authInstance) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
+            val nextUser = auth.currentUser
+            Log.d("FriendsBookAuth", "Auth state changed: signedIn=${nextUser != null}")
+            currentUser = nextUser
         }
         authInstance.addAuthStateListener(listener)
         onDispose { authInstance.removeAuthStateListener(listener) }
     }
 
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null) {
+            guestModeOverride = false
+            returnedFromGuest = false
+            preferences.setGuestMode(false)
+        }
+    }
+
     val user = currentUser
     if (user == null) {
-        FriendsBookTheme {
-            AuthScreen(onAuthSuccess = { currentUser = authInstance.currentUser })
+        if (isGuestMode) {
+            GuestShellScreen(
+                preferences = preferences,
+                firebaseConfigured = true,
+                onRequestSignIn = {
+                    guestModeOverride = false
+                    returnedFromGuest = true
+                    scope.launch { preferences.setGuestMode(false) }
+                }
+            )
+        } else {
+            FriendsBookTheme {
+                AuthScreen(
+                    onAuthSuccess = { signedInUser ->
+                        guestModeOverride = false
+                        returnedFromGuest = false
+                        scope.launch { preferences.setGuestMode(false) }
+                        currentUser = authInstance.currentUser ?: signedInUser
+                    },
+                    onSkipSignIn = {
+                        guestModeOverride = true
+                        returnedFromGuest = false
+                        scope.launch { preferences.setGuestMode(true) }
+                    },
+                    autoSignInEnabled = !returnedFromGuest
+                )
+            }
         }
     } else {
         val uid = user.uid
@@ -211,14 +293,19 @@ fun FriendsBookApp() {
                             isVerifiedAdmin = isVerifiedAdmin,
                             repository = repository,
                             aiRepository = FriendsBookAiRepository(),
-                            preferences = AppPreferences(context)
+                            preferences = preferences
                         )
                     }
                 }
             )
             FriendsBookAuthenticatedShell(
                 viewModel = vm,
-                onSignedOut = { currentUser = null }
+                onSignedOut = {
+                    guestModeOverride = false
+                    returnedFromGuest = true
+                    scope.launch { preferences.setGuestMode(false) }
+                    currentUser = null
+                }
             )
         }
     }

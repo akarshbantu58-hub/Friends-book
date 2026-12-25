@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -13,6 +14,7 @@ private val Context.friendsBookDataStore by preferencesDataStore(name = "friends
 class AppPreferences(private val context: Context) {
     private val themeModeKey = stringPreferencesKey("theme_mode")
     private val searchHistoryKey = stringSetPreferencesKey("search_history")
+    private val guestModeKey = booleanPreferencesKey("guest_mode")
 
     val themeMode: Flow<ThemeMode> = context.friendsBookDataStore.data.map { prefs ->
         val raw = prefs[themeModeKey] ?: ThemeMode.SYSTEM.name
@@ -23,9 +25,19 @@ class AppPreferences(private val context: Context) {
         prefs[searchHistoryKey]?.toList()?.sorted() ?: emptyList()
     }
 
+    val isGuestMode: Flow<Boolean> = context.friendsBookDataStore.data.map { prefs ->
+        prefs[guestModeKey] ?: false
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) {
         context.friendsBookDataStore.edit { prefs ->
             prefs[themeModeKey] = mode.name
+        }
+    }
+
+    suspend fun setGuestMode(enabled: Boolean) {
+        context.friendsBookDataStore.edit { prefs ->
+            prefs[guestModeKey] = enabled
         }
     }
 

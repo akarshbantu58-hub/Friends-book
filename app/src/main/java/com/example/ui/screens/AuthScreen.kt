@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +59,10 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.attemptAutoSignIn
 import com.example.data.onGoogleSignInClicked
+import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.atomic.AtomicBoolean
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
 import com.example.ui.theme.ActionBlue
@@ -69,7 +73,9 @@ import com.example.ui.theme.StoryPlum
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: (FirebaseUser) -> Unit,
+    onSkipSignIn: (() -> Unit)? = null,
+    autoSignInEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -86,16 +92,28 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val signInInFlight = remember { AtomicBoolean(false) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
 
     // Silent auto sign-in check once the Activity is resumed and window-attached
-    LaunchedEffect(lifecycleOwner) {
+    LaunchedEffect(lifecycleOwner, autoSignInEnabled) {
+        if (!autoSignInEnabled) return@LaunchedEffect
         lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-        attemptAutoSignIn(
+        autoSignInJob = attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
             scope = scope,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { }
+            onAuthSuccess = { user ->
+                isLoading = false
+                onAuthSuccess(user)
+            },
+            onUnauthenticated = {
+                isLoading = false
+            },
+            onAutoSignInStarted = {
+                isLoading = true
+            },
+            inFlightGuard = signInInFlight
         )
     }
 
@@ -206,24 +224,33 @@ fun AuthScreen(
 
                 Button(
                     onClick = {
+                        if (isLoading) return@Button
+                        autoSignInJob?.cancel()
+                        autoSignInJob = null
                         errorMessage = null
                         isLoading = true
-                        onGoogleSignInClicked(
+                        val startedJob = onGoogleSignInClicked(
                             context = context,
                             credentialManager = credentialManager,
                             scope = scope,
-                            onAuthSuccess = {
+                            onAuthSuccess = { user ->
                                 isLoading = false
-                                onAuthSuccess()
+                                errorMessage = null
+                                onAuthSuccess(user)
                             },
                             onAuthError = { msg ->
                                 isLoading = false
                                 errorMessage = msg
                             },
-                            onAuthCancelled = {
+                            onAuthCancelled = { msg ->
                                 isLoading = false
-                            }
+                                errorMessage = msg
+                            },
+                            inFlightGuard = signInInFlight
                         )
+                        if (startedJob == null) {
+                            isLoading = signInInFlight.get()
+                        }
                     },
                     enabled = !isLoading,
                     shape = RoundedCornerShape(12.dp),
@@ -248,6 +275,31 @@ fun AuthScreen(
                         Text(
                             text = "Continue with Google",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                }
+
+                if (onSkipSignIn != null) {
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(
+                        onClick = {
+                            autoSignInJob?.cancel()
+                            autoSignInJob = null
+                            signInInFlight.set(false)
+                            isLoading = false
+                            errorMessage = null
+                            onSkipSignIn()
+                        },
+                        enabled = !isLoading,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("skip_sign_in_button")
+                    ) {
+                        Text(
+                            text = "Skip for now (Guest mode)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

@@ -59,6 +59,7 @@ import com.example.ui.theme.ActionBlue
 import com.example.ui.theme.HeartRed
 import com.example.ui.theme.SuccessGreen
 import com.example.viewmodel.FriendsBookViewModel
+import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun SettingsScreen(
@@ -91,6 +92,7 @@ fun SettingsScreen(
 
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     var showReportDialog by remember { mutableStateOf(false) }
+    val signOutInFlight = remember { AtomicBoolean(false) }
 
     BackHandler {
         if (section != "menu" && initialSection == "menu") section = "menu" else onBack()
@@ -429,7 +431,12 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    signOutFromFriendsBook(credentialManager, scope, onSignedOut)
+                                    signOutFromFriendsBook(
+                                        credentialManager = credentialManager,
+                                        scope = scope,
+                                        onSignOutComplete = onSignedOut,
+                                        inFlightGuard = signOutInFlight
+                                    )
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
