@@ -7,24 +7,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.credentials.exceptions.GetCredentialInterruptedException
-import androidx.credentials.exceptions.GetCredentialUnsupportedException
-import androidx.credentials.exceptions.NoCredentialException
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.findActivity
-import com.example.data.isLikelyConfigCancellation
-import com.example.data.mapAuthException
-import com.example.data.mapCancellationMessage
-import com.example.data.onGoogleSignInClicked
-import com.example.data.signInWithGoogleIdToken
+import com.example.data.createFriendsAccount
+import com.example.data.signInToFriendsAccount
 import com.example.data.signOutFromFriendsBook
-import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.auth.FirebaseAuthException
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -47,130 +35,74 @@ class AuthFlowTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun firebaseConfigResources_matchPackageAndWebClientId() {
+    fun firebaseConfigResources_matchFriendsBookPackageAndProject() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("com.aistudio.friendsbook.vrmkqp", context.packageName)
-
-        val webClientId = context.getString(R.string.default_web_client_id).trim()
-        assertTrue(
-            "Expected default_web_client_id to be a valid Google OAuth Web Client ID",
-            webClientId.endsWith(".apps.googleusercontent.com")
-        )
-        assertTrue(context.getString(R.string.google_app_id).isNotBlank())
         assertEquals("gen-lang-client-0407823988", context.getString(R.string.project_id))
+        assertTrue(context.getString(R.string.google_app_id).isNotBlank())
         assertTrue(FirebaseApp.getApps(context).isNotEmpty())
         assertNotNull(Firebase.auth)
     }
 
     @Test
-    fun cancellationClassification_distinguishesConfigErrorsAndNeverStaysSilent() {
-        assertTrue(isLikelyConfigCancellation("[28444] Developer console is not set up correctly."))
-        assertTrue(isLikelyConfigCancellation("SHA-1 fingerprint mismatch"))
-        assertTrue(isLikelyConfigCancellation("ApiException: 10: DEVELOPER_ERROR"))
-        assertFalse(isLikelyConfigCancellation("activity is cancelled by the user."))
-        assertFalse(isLikelyConfigCancellation(null))
-
-        val configMessage = mapCancellationMessage("[28444] Developer console is not set up correctly.")
-        assertTrue(configMessage.contains("SHA-1", ignoreCase = true))
-        val userCancelMessage = mapCancellationMessage("activity is cancelled by the user.")
-        assertTrue(userCancelMessage.isNotBlank())
+    fun friendsAccountScreen_displaysEmailPasswordAndGuestOptions() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("FriendsBook").assertIsDisplayed()
+        composeRule.onNodeWithText("Email address").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Password").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Log in").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("friends_auth_switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("skip_sign_in_button").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun mapAuthException_providesActionableMessagesForCommonFailures() {
-        assertTrue(
-            mapAuthException(FirebaseNetworkException("offline"))
-                .contains("network", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(FirebaseAuthInvalidCredentialsException("ERROR_INVALID_CREDENTIAL", "bad token"))
-                .contains("invalid or expired", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(FirebaseAuthInvalidUserException("ERROR_USER_DISABLED", "disabled"))
-                .contains("disabled", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(FirebaseAuthException("ERROR_OPERATION_NOT_ALLOWED", "disabled"))
-                .contains("not enabled", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(FirebaseAuthException("ERROR_APP_NOT_AUTHORIZED", "unauthorized"))
-                .contains("not authorized", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(FirebaseAuthException("ERROR_TOO_MANY_REQUESTS", "throttled"))
-                .contains("too many", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(GoogleIdTokenParsingException(IllegalStateException("bad bundle")))
-                .contains("parse", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(NoCredentialException("none"))
-                .contains("no google account", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(GetCredentialInterruptedException("interrupted"))
-                .contains("interrupted", ignoreCase = true)
-        )
-        assertTrue(
-            mapAuthException(GetCredentialUnsupportedException("unsupported"))
-                .contains("not supported", ignoreCase = true)
-        )
+    fun createAccountSwitch_displaysUsernameAndCreateButton() {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("friends_auth_switch").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("friends_username_field").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Create Friends Account").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun signInWithGoogleIdToken_rejectsBlankToken() = runTest {
-        val result = signInWithGoogleIdToken("   ", Firebase.auth)
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
-        assertNull(Firebase.auth.currentUser)
-    }
-
-    @Test
-    fun onGoogleSignInClicked_handlesUnavailableCredentialManagerAndGuardsDuplicateCalls() = runTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        assertNull(context.findActivity())
-
-        var errorMsg: String? = null
-        val job = onGoogleSignInClicked(
-            context = context,
-            credentialManager = null,
+    fun accountInputValidation_rejectsInvalidEmailWithoutStartingNetworkRequest() = runTest {
+        var createError: String? = null
+        val createGuard = AtomicBoolean(false)
+        val createJob = createFriendsAccount(
+            email = "not-an-email",
+            password = "validPassword123",
+            username = "friends_user",
             scope = this,
-            onAuthSuccess = { error("Should not succeed with null CredentialManager") },
-            onAuthError = { errorMsg = it }
+            onSuccess = { error("Invalid email must not create an account") },
+            onError = { createError = it },
+            inFlightGuard = createGuard
         )
-        assertNull(job)
-        assertNotNull(errorMsg)
-        assertTrue(errorMsg!!.contains("unavailable", ignoreCase = true))
+        assertNull(createJob)
+        assertNotNull(createError)
+        assertTrue(createError!!.contains("email", ignoreCase = true))
+        assertFalse(createGuard.get())
 
-        val guard = AtomicBoolean(true)
-        var activityError: String? = null
-        val skipped = onGoogleSignInClicked(
-            context = composeRule.activity,
-            credentialManager = null,
+        var loginError: String? = null
+        val loginGuard = AtomicBoolean(false)
+        val loginJob = signInToFriendsAccount(
+            email = "invalid",
+            password = "password123",
             scope = this,
-            onAuthSuccess = { },
-            onAuthError = { activityError = it },
-            inFlightGuard = guard
+            onSuccess = { error("Invalid email must not sign in") },
+            onError = { loginError = it },
+            inFlightGuard = loginGuard
         )
-        assertNull(skipped)
-        assertNotNull(activityError)
+        assertNull(loginJob)
+        assertNotNull(loginError)
+        assertTrue(loginError!!.contains("email", ignoreCase = true))
+        assertFalse(loginGuard.get())
     }
 
     @Test
-    fun signOutFromFriendsBook_completesCleanlyAndRespectsInFlightGuard() = runTest {
+    fun signOutFromFriendsBook_completesAndReleasesGuard() = runTest {
         val guard = AtomicBoolean(false)
         var completed = 0
         signOutFromFriendsBook(
-            credentialManager = null,
-            scope = this,
-            onSignOutComplete = { completed += 1 },
-            inFlightGuard = guard
-        )
-        signOutFromFriendsBook(
-            credentialManager = null,
             scope = this,
             onSignOutComplete = { completed += 1 },
             inFlightGuard = guard
@@ -182,18 +114,8 @@ class AuthFlowTest {
     }
 
     @Test
-    fun authScreen_displaysContinueWithGoogleAndSkipGuestButton() {
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("FriendsBook").assertIsDisplayed()
-        composeRule.onNodeWithText("Continue with Google").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("skip_sign_in_button").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
     fun skipSignIn_entersGuestModeAllowsTabNavigationAndExitsToAuth() {
         composeRule.waitForIdle()
-
         composeRule.onNodeWithTag("skip_sign_in_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
@@ -215,7 +137,7 @@ class AuthFlowTest {
         composeRule.onNodeWithTag("exit_guest_mode_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Email address").performScrollTo().assertIsDisplayed()
         assertNull(Firebase.auth.currentUser)
     }
 }
