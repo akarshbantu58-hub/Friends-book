@@ -29,11 +29,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,23 +45,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.testTag
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.data.attemptAutoSignIn
-import com.example.data.onGoogleSignInClicked
+import com.example.data.createFriendsAccount
+import com.example.data.sendFriendsPasswordReset
+import com.example.data.signInToFriendsAccount
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicBoolean
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
@@ -74,48 +73,17 @@ import com.example.ui.theme.StoryPlum
 @Composable
 fun AuthScreen(
     onAuthSuccess: (FirebaseUser) -> Unit,
-    onSkipSignIn: (() -> Unit)? = null,
-    autoSignInEnabled: Boolean = true
+    onSkipSignIn: (() -> Unit)? = null
 ) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) {
-        try {
-            CredentialManager.create(context)
-        } catch (_: Exception) {
-            null
-        } catch (_: LinkageError) {
-            null
-        }
-    }
-
+    var isCreateAccount by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val signInInFlight = remember { AtomicBoolean(false) }
-    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
-
-    // Silent auto sign-in check once the Activity is resumed and window-attached
-    LaunchedEffect(lifecycleOwner, autoSignInEnabled) {
-        if (!autoSignInEnabled) return@LaunchedEffect
-        lifecycleOwner.lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
-        autoSignInJob = attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = { user ->
-                isLoading = false
-                onAuthSuccess(user)
-            },
-            onUnauthenticated = {
-                isLoading = false
-            },
-            onAutoSignInStarted = {
-                isLoading = true
-            },
-            inFlightGuard = signInInFlight
-        )
-    }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
+    val authInFlight = remember { AtomicBoolean(false) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -136,32 +104,23 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Spacer(Modifier.height(12.dp))
-
-                // Signature gradient brand accent bar above wordmark
                 Box(
                     modifier = Modifier
                         .size(width = 48.dp, height = 4.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum)
-                            )
-                        )
+                        .background(Brush.horizontalGradient(listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum)))
                 )
                 Spacer(Modifier.height(14.dp))
-
                 FriendsBookWordmark(fontSize = 46f)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Share moments, stories, and reels with your circle.",
+                    text = "Your Friends identity. Your social world.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-
                 Spacer(Modifier.height(24.dp))
 
-                // Hero editorial photo frame
                 val heroRes = R.drawable.img_auth_hero_1798127335645
                 val previewPainter = if (LocalInspectionMode.current) painterResource(heroRes) else null
                 Box(
@@ -172,7 +131,7 @@ fun AuthScreen(
                 ) {
                     AsyncImage(
                         model = heroRes,
-                        contentDescription = "Friends sharing golden hour moments",
+                        contentDescription = "Friends sharing moments",
                         placeholder = previewPainter,
                         error = previewPainter,
                         contentScale = ContentScale.Crop,
@@ -182,35 +141,17 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))
-                                )
-                            )
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
                             .padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoCamera,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Moments • Stories • Reels • Direct",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.95f)
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("Moments • Stories • Reels • Direct", style = MaterialTheme.typography.labelMedium, color = Color.White)
                         }
                     }
                 }
 
-                Spacer(Modifier.height(24.dp))
-
-                // Feature highlights strip
+                Spacer(Modifier.height(20.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -220,113 +161,183 @@ fun AuthScreen(
                     HighlightPill(Icons.Outlined.Lock, "Private Controls")
                 }
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    text = if (isCreateAccount) "Create your Friends Account" else "Welcome back",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = if (isCreateAccount) "Start with your email, password and a unique username." else "Log in to continue to your Friends world.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 5.dp, bottom = 16.dp)
+                )
 
+                if (isCreateAccount) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        modifier = Modifier.fillMaxWidth().testTag("friends_username_field"),
+                        label = { Text("Choose a username") },
+                        placeholder = { Text("yourname") },
+                        leadingIcon = { Text("@", fontWeight = FontWeight.SemiBold) },
+                        singleLine = true,
+                        enabled = !isLoading
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    modifier = Modifier.fillMaxWidth().testTag("friends_email_field"),
+                    label = { Text("Email address") },
+                    placeholder = { Text("you@example.com") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    singleLine = true,
+                    enabled = !isLoading
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    modifier = Modifier.fillMaxWidth().testTag("friends_password_field"),
+                    label = { Text("Password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    enabled = !isLoading
+                )
+
+                if (!isCreateAccount) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(
+                            enabled = !isLoading,
+                            onClick = {
+                                errorMessage = null
+                                infoMessage = null
+                                isLoading = true
+                                val job = sendFriendsPasswordReset(
+                                    email = email,
+                                    scope = scope,
+                                    onSuccess = {
+                                        isLoading = false
+                                        infoMessage = "Password reset email sent. Check your inbox."
+                                    },
+                                    onError = {
+                                        isLoading = false
+                                        errorMessage = it
+                                    }
+                                )
+                                if (job == null) isLoading = false
+                            }
+                        ) { Text("Forgot password?") }
+                    }
+                } else {
+                    Text(
+                        text = "Your username will become part of your Friends identity.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = {
                         if (isLoading) return@Button
-                        autoSignInJob?.cancel()
-                        autoSignInJob = null
                         errorMessage = null
+                        infoMessage = null
                         isLoading = true
-                        val startedJob = onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            scope = scope,
-                            onAuthSuccess = { user ->
-                                isLoading = false
-                                errorMessage = null
-                                onAuthSuccess(user)
-                            },
-                            onAuthError = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            onAuthCancelled = { msg ->
-                                isLoading = false
-                                errorMessage = msg
-                            },
-                            inFlightGuard = signInInFlight
-                        )
-                        if (startedJob == null) {
-                            isLoading = signInInFlight.get()
+                        val job: Job? = if (isCreateAccount) {
+                            createFriendsAccount(
+                                email = email,
+                                password = password,
+                                username = username,
+                                scope = scope,
+                                onSuccess = { user ->
+                                    isLoading = false
+                                    onAuthSuccess(user)
+                                },
+                                onError = {
+                                    isLoading = false
+                                    errorMessage = it
+                                },
+                                inFlightGuard = authInFlight
+                            )
+                        } else {
+                            signInToFriendsAccount(
+                                email = email,
+                                password = password,
+                                scope = scope,
+                                onSuccess = { user ->
+                                    isLoading = false
+                                    onAuthSuccess(user)
+                                },
+                                onError = {
+                                    isLoading = false
+                                    errorMessage = it
+                                },
+                                inFlightGuard = authInFlight
+                            )
                         }
+                        if (job == null && !authInFlight.get()) isLoading = false
                     },
                     enabled = !isLoading,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ActionBlue,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("google_sign_in_button")
+                    colors = ButtonDefaults.buttonColors(containerColor = ActionBlue, contentColor = Color.White),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("friends_auth_submit")
                 ) {
                     if (isLoading) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(10.dp))
-                        Text("Signing in...", style = MaterialTheme.typography.labelLarge)
+                        Text(if (isCreateAccount) "Creating account..." else "Logging in...")
                     } else {
-                        Text(
-                            text = "Continue with Google",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
-                        )
+                        Text(if (isCreateAccount) "Create Friends Account" else "Log in", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                TextButton(
+                    enabled = !isLoading,
+                    onClick = {
+                        isCreateAccount = !isCreateAccount
+                        errorMessage = null
+                        infoMessage = null
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("friends_auth_switch")
+                ) {
+                    Text(if (isCreateAccount) "Already have an account? Log in" else "New to Friends? Create an account")
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(errorMessage.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+                    }
+                }
+                if (!infoMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(infoMessage.orEmpty(), color = MaterialTheme.colorScheme.onSecondaryContainer, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
                     }
                 }
 
                 if (onSkipSignIn != null) {
-                    Spacer(Modifier.height(6.dp))
                     TextButton(
-                        onClick = {
-                            autoSignInJob?.cancel()
-                            autoSignInJob = null
-                            signInInFlight.set(false)
-                            isLoading = false
-                            errorMessage = null
-                            onSkipSignIn()
-                        },
+                        onClick = onSkipSignIn,
                         enabled = !isLoading,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("skip_sign_in_button")
-                    ) {
-                        Text(
-                            text = "Skip for now (Guest mode)",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                        modifier = Modifier.fillMaxWidth().testTag("skip_sign_in_button")
+                    ) { Text("Continue as Guest", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
 
-                if (!errorMessage.isNullOrBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = errorMessage ?: "",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(18.dp))
                 HairlineDivider()
-                Spacer(Modifier.height(14.dp))
-
+                Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "Protected with Google Sign-In and Firebase security rules. Email and password settings are managed through your Google account.",
+                    text = "Friends Account is protected by Firebase Authentication. A verification email is sent when you create an account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -341,27 +352,14 @@ private fun HighlightPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
+    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1
-            )
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
         }
     }
 }
