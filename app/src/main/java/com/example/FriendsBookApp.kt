@@ -66,6 +66,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -137,6 +140,8 @@ fun FriendsBookApp() {
     var returnedFromGuest by rememberSaveable { mutableStateOf(false) }
     var pendingPreferredUsername by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingAuthNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingVerificationNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingVerificationError by rememberSaveable { mutableStateOf<String?>(null) }
     val isGuestMode = guestModeOverride ?: persistedGuestMode
 
     val hasFirebaseConfig = remember(context) {
@@ -255,10 +260,17 @@ fun FriendsBookApp() {
                     },
                     onRegistered = { result ->
                         pendingPreferredUsername = result.username
-                        pendingAuthNotice = if (result.verificationEmailSent) {
-                            "Welcome @${result.username}! A verification email was sent to your inbox."
+                        if (result.verificationEmailSent) {
+                            val sentMsg = "Verification email sent. Check your Inbox and Spam/Junk folder."
+                            pendingVerificationNotice = sentMsg
+                            pendingVerificationError = null
+                            pendingAuthNotice = "Welcome @${result.username}! $sentMsg"
                         } else {
-                            "Welcome @${result.username}! You can request a verification email in Settings."
+                            val reason = result.verificationError?.takeIf { it.isNotBlank() }
+                                ?: "You can request a verification email in Settings."
+                            pendingVerificationNotice = null
+                            pendingVerificationError = reason
+                            pendingAuthNotice = "Welcome @${result.username}! Verification email failed: $reason"
                         }
                         guestModeOverride = false
                         returnedFromGuest = false
@@ -317,12 +329,14 @@ fun FriendsBookApp() {
                     initializer {
                         FriendsBookViewModel(
                             uid = uid,
-                            isVerifiedAdmin = isVerifiedAdmin,
+                            initialIsVerifiedAdmin = isVerifiedAdmin,
                             repository = repository,
                             aiRepository = FriendsBookAiRepository(),
                             preferences = preferences,
                             preferredUsername = pendingPreferredUsername,
-                            initialStatusMessage = pendingAuthNotice
+                            initialStatusMessage = pendingAuthNotice,
+                            initialVerificationNotice = pendingVerificationNotice,
+                            initialVerificationError = pendingVerificationError
                         )
                     }
                 }
@@ -330,6 +344,8 @@ fun FriendsBookApp() {
             LaunchedEffect(uid) {
                 pendingPreferredUsername = null
                 pendingAuthNotice = null
+                pendingVerificationNotice = null
+                pendingVerificationError = null
             }
             FriendsBookAuthenticatedShell(
                 viewModel = vm,
@@ -338,6 +354,8 @@ fun FriendsBookApp() {
                     returnedFromGuest = true
                     pendingPreferredUsername = null
                     pendingAuthNotice = null
+                    pendingVerificationNotice = null
+                    pendingVerificationError = null
                     scope.launch { preferences.setGuestMode(false) }
                     currentUser = null
                 }
@@ -353,10 +371,22 @@ private fun FriendsBookAuthenticatedShell(
 ) {
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val isEmailVerified by viewModel.isEmailVerified.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = when (themeMode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+
+    DisposableEffect(lifecycleOwner, viewModel.uid, isEmailVerified) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && !isEmailVerified) {
+                viewModel.refreshVerificationStatus(silentIfUnverified = true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }

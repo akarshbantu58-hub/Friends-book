@@ -10,9 +10,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.authErrorMessageForCode
 import com.example.data.createFriendsAccount
 import com.example.data.deleteFriendsAccount
 import com.example.data.normalizeFriendsUsername
+import com.example.data.reloadFriendsAccount
+import com.example.data.resendFriendsVerificationEmail
 import com.example.data.sendFriendsPasswordReset
 import com.example.data.signInToFriendsAccount
 import com.example.data.signOutFromFriendsBook
@@ -220,5 +223,29 @@ class AuthFlowTest {
 
         composeRule.onNodeWithText("Email address").performScrollTo().assertIsDisplayed()
         assertNull(Firebase.auth.currentUser)
+    }
+
+    @Test
+    fun verificationErrorMapping_returnsActionableMessages() {
+        assertTrue(authErrorMessageForCode("ERROR_OPERATION_NOT_ALLOWED").contains("Firebase Console", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_TOO_MANY_REQUESTS").contains("Spam", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_INVALID_RECIPIENT_EMAIL").contains("deliver", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_UNAUTHORIZED_DOMAIN").contains("Authorized domains", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_QUOTA_EXCEEDED").contains("quota", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_CAPTCHA_CHECK_FAILED").contains("App Check", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_APP_NOT_AUTHORIZED").contains("SHA", ignoreCase = true))
+        assertTrue(authErrorMessageForCode(null, "Firebase App Check token is invalid").contains("App Check", ignoreCase = true))
+    }
+
+    @Test
+    fun verificationActions_failCleanlyWithoutActiveUser() = runTest {
+        Firebase.auth.signOut()
+        val resendResult = resendFriendsVerificationEmail()
+        assertTrue(resendResult.isFailure)
+        assertTrue(resendResult.exceptionOrNull()?.message.orEmpty().contains("session", ignoreCase = true))
+
+        val reloadResult = reloadFriendsAccount()
+        assertTrue(reloadResult.isFailure)
+        assertTrue(reloadResult.exceptionOrNull()?.message.orEmpty().contains("session", ignoreCase = true))
     }
 }

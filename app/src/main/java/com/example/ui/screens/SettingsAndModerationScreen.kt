@@ -92,6 +92,10 @@ fun SettingsScreen(
     val publicPosts = (publicPostsState as? UiState.Success)?.data ?: emptyList()
     val accountEmail by viewModel.accountEmail.collectAsStateWithLifecycle()
     val isEmailVerified by viewModel.isEmailVerified.collectAsStateWithLifecycle()
+    val isVerifiedAdmin by viewModel.isVerifiedAdminState.collectAsStateWithLifecycle()
+    val verificationNotice by viewModel.verificationNotice.collectAsStateWithLifecycle()
+    val verificationError by viewModel.verificationError.collectAsStateWithLifecycle()
+    val isVerificationBusy by viewModel.isVerificationBusy.collectAsStateWithLifecycle()
 
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     var showReportDialog by remember { mutableStateOf(false) }
@@ -435,9 +439,43 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                val activeBannerText = when {
+                                    !verificationError.isNullOrBlank() -> verificationError
+                                    !verificationNotice.isNullOrBlank() -> verificationNotice
+                                    !isEmailVerified -> "Check your Inbox and Spam/Junk folder for the verification link, then tap I verified."
+                                    else -> null
+                                }
+                                if (!activeBannerText.isNullOrBlank()) {
+                                    val isError = !verificationError.isNullOrBlank()
+                                    val containerColor = when {
+                                        isError -> MaterialTheme.colorScheme.errorContainer
+                                        isEmailVerified -> SuccessGreen.copy(alpha = 0.14f)
+                                        else -> WarningAmber.copy(alpha = 0.14f)
+                                    }
+                                    val textColor = when {
+                                        isError -> MaterialTheme.colorScheme.onErrorContainer
+                                        isEmailVerified -> SuccessGreen
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = containerColor,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("settings_verification_message")
+                                    ) {
+                                        Text(
+                                            text = activeBannerText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = textColor,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                }
                                 if (!isEmailVerified) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
+                                            enabled = !isVerificationBusy,
                                             onClick = { viewModel.resendVerificationEmail() },
                                             shape = CircleShape,
                                             modifier = Modifier
@@ -445,9 +483,17 @@ fun SettingsScreen(
                                                 .height(48.dp)
                                                 .testTag("settings_resend_verification_button")
                                         ) {
+                                            if (isVerificationBusy) {
+                                                CircularProgressIndicator(
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                            }
                                             Text("Resend email", maxLines = 1)
                                         }
                                         OutlinedButton(
+                                            enabled = !isVerificationBusy,
                                             onClick = { viewModel.refreshVerificationStatus() },
                                             shape = CircleShape,
                                             modifier = Modifier
@@ -481,7 +527,7 @@ fun SettingsScreen(
                                 SettingsRow(Icons.Outlined.Lock, "Privacy, comments & hidden words") { section = "privacy" }
                                 SettingsRow(Icons.Outlined.Notifications, "Notification preferences") { section = "privacy" }
                                 SettingsRow(Icons.Outlined.Flag, "Report a problem or abuse") { showReportDialog = true }
-                                if (viewModel.isVerifiedAdmin) {
+                                if (isVerifiedAdmin) {
                                     SettingsRow(Icons.Outlined.AdminPanelSettings, "Admin Dashboard") { section = "admin" }
                                 }
                             }

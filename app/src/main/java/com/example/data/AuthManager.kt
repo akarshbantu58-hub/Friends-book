@@ -30,7 +30,8 @@ private val USERNAME_REGEX = Regex("^[a-z0-9._]{3,30}$")
 data class FriendsAccountRegistrationResult(
     val user: FirebaseUser,
     val username: String,
-    val verificationEmailSent: Boolean
+    val verificationEmailSent: Boolean,
+    val verificationError: String? = null
 )
 
 internal fun normalizeFriendsUsername(raw: String): String =
@@ -63,32 +64,95 @@ internal fun validateFriendsPassword(password: String, confirmPassword: String? 
         else -> null
     }
 
-internal fun authErrorMessage(error: Throwable): String {
-    val authError = generateSequence(error) { it.cause }
+internal fun extractAuthErrorCode(error: Throwable): String? =
+    generateSequence(error) { it.cause }
         .filterIsInstance<FirebaseAuthException>()
         .firstOrNull()
+        ?.errorCode
+
+internal fun authErrorMessageForCode(code: String?, fallback: String? = null): String {
+    val normalizedFallback = fallback?.trim().orEmpty()
+    return when (code) {
+        "ERROR_EMAIL_ALREADY_IN_USE" -> "An account already exists with this email. Try logging in instead."
+        "ERROR_INVALID_EMAIL" -> "Enter a valid email address."
+        "ERROR_MISSING_EMAIL" -> "This account is missing an email address."
+        "ERROR_INVALID_RECIPIENT_EMAIL" ->
+            "Firebase couldn't deliver the email to this address. Check for typos and try again."
+        "ERROR_INVALID_SENDER" ->
+            "Email sender configuration is invalid in Firebase Console (Authentication → Templates)."
+        "ERROR_WEAK_PASSWORD" -> "Choose a stronger password with at least 6 characters."
+        "ERROR_USER_NOT_FOUND", "ERROR_INVALID_LOGIN_CREDENTIALS", "ERROR_WRONG_PASSWORD" ->
+            "Email or password is incorrect."
+        "ERROR_USER_DISABLED" -> "This Friends Account has been disabled. Contact support."
+        "ERROR_USER_TOKEN_EXPIRED", "ERROR_INVALID_USER_TOKEN" ->
+            "Your session expired. Log out and log back in, then try again."
+        "ERROR_REQUIRES_RECENT_LOGIN" -> "Please enter your current password to confirm this action."
+        "ERROR_OPERATION_NOT_ALLOWED" ->
+            "Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication → Sign-in method."
+        "ERROR_TOO_MANY_REQUESTS" ->
+            "Too many email requests. Wait a few minutes, check your Spam/Junk folder, and try again."
+        "ERROR_QUOTA_EXCEEDED" ->
+            "Firebase email sending quota exceeded for today. Try again later or check your Firebase Console quota."
+        "ERROR_UNAUTHORIZED_DOMAIN", "ERROR_UNAUTHORIZED_CONTINUE_URI" ->
+            "This app's verification domain is not authorized in Firebase Console (Authentication → Settings → Authorized domains)."
+        "ERROR_INVALID_CONTINUE_URI", "ERROR_MISSING_CONTINUE_URI" ->
+            "The email verification link configuration is invalid in Firebase Console."
+        "ERROR_CAPTCHA_CHECK_FAILED",
+        "ERROR_MISSING_RECAPTCHA_TOKEN",
+        "ERROR_INVALID_RECAPTCHA_TOKEN",
+        "ERROR_MISSING_RECAPTCHA_VERSION",
+        "ERROR_INVALID_RECAPTCHA_ACTION" ->
+            "Security verification (reCAPTCHA / App Check) failed. Verify Firebase App Check settings and try again."
+        "ERROR_APP_NOT_AUTHORIZED" ->
+            "This app build is not authorized for Firebase Authentication. Check package name and SHA fingerprints in Firebase Console."
+        "ERROR_NETWORK_REQUEST_FAILED" ->
+            "Network error. Check your internet connection and try again."
+        "ERROR_INTERNAL_ERROR" ->
+            "Firebase Authentication returned an internal error. Check Email/Password and App Check settings, then try again."
+        else -> {
+            val lower = normalizedFallback.lowercase(Locale.ROOT)
+            when {
+                "app check" in lower ->
+                    "Firebase App Check rejected this request. Check App Check enforcement and debug/reCAPTCHA setup in Firebase Console."
+                "recaptcha" in lower || "captcha" in lower ->
+                    "Security verification (reCAPTCHA) failed. Verify Firebase App Check settings and try again."
+                "too many requests" in lower || "unusual activity" in lower ->
+                    "Too many email requests. Wait a few minutes, check your Spam/Junk folder, and try again."
+                "quota" in lower ->
+                    "Firebase email sending quota exceeded for today. Try again later or check your Firebase Console quota."
+                "operation_not_allowed" in lower || "sign-in provider is disabled" in lower ->
+                    "Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication → Sign-in method."
+                "network" in lower ->
+                    "Network error. Check your internet connection and try again."
+                normalizedFallback.isNotBlank() -> normalizedFallback
+                else -> "Friends Account could not complete this request. Please try again."
+            }
+        }
+    }
+}
+
+internal fun authErrorMessage(error: Throwable): String {
+    val authCode = extractAuthErrorCode(error)
     return when (error) {
         is FirebaseNetworkException -> "Network error. Check your internet connection and try again."
         is FirebaseAuthWeakPasswordException -> "Choose a stronger password with at least 6 characters."
         is FirebaseAuthUserCollisionException -> "An account already exists with this email. Try logging in instead."
-        is FirebaseAuthInvalidUserException -> "No active account was found for this email. Create an account first."
-        is FirebaseAuthRecentLoginRequiredException -> "Please enter your current password to confirm this action."
-        is FirebaseAuthInvalidCredentialsException -> "The email or password is incorrect. Check your details and try again."
-        else -> when (authError?.errorCode) {
-            "ERROR_EMAIL_ALREADY_IN_USE" -> "An account already exists with this email. Try logging in instead."
-            "ERROR_INVALID_EMAIL" -> "Enter a valid email address."
-            "ERROR_WEAK_PASSWORD" -> "Choose a stronger password with at least 6 characters."
-            "ERROR_USER_NOT_FOUND", "ERROR_INVALID_LOGIN_CREDENTIALS", "ERROR_WRONG_PASSWORD" ->
-                "Email or password is incorrect."
-            "ERROR_REQUIRES_RECENT_LOGIN" -> "Please enter your current password to confirm this action."
-            "ERROR_OPERATION_NOT_ALLOWED" ->
-                "Email/password sign-in is not enabled in Firebase Console yet."
-            "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a little and try again."
-            "ERROR_NETWORK_REQUEST_FAILED" ->
-                "Network error. Check your internet connection and try again."
-            else -> error.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Friends Account could not complete this request. Please try again."
+        is FirebaseAuthInvalidUserException -> {
+            if (authCode == "ERROR_USER_DISABLED" || authCode == "ERROR_USER_TOKEN_EXPIRED" || authCode == "ERROR_INVALID_USER_TOKEN") {
+                authErrorMessageForCode(authCode, error.localizedMessage)
+            } else {
+                "No active account was found for this email. Create an account first."
+            }
         }
+        is FirebaseAuthRecentLoginRequiredException -> "Please enter your current password to confirm this action."
+        is FirebaseAuthInvalidCredentialsException -> {
+            if (authCode != null && authCode != "ERROR_INVALID_LOGIN_CREDENTIALS" && authCode != "ERROR_WRONG_PASSWORD") {
+                authErrorMessageForCode(authCode, error.localizedMessage)
+            } else {
+                "The email or password is incorrect. Check your details and try again."
+            }
+        }
+        else -> authErrorMessageForCode(authCode, error.localizedMessage)
     }
 }
 
@@ -165,12 +229,25 @@ fun createFriendsAccount(
                     .build()
             ).await()
 
-            val verificationSent = try {
-                user.sendEmailVerification().await()
-                true
-            } catch (verificationError: Exception) {
-                Log.w(AUTH_TAG, "Account created, but verification email could not be sent.", verificationError)
+            var verificationErrorMessage: String? = null
+            val verificationSent = if (user.email.isNullOrBlank()) {
+                verificationErrorMessage = "No email address is attached to this account."
                 false
+            } else {
+                try {
+                    user.sendEmailVerification().await()
+                    true
+                } catch (verificationError: Exception) {
+                    if (verificationError is CancellationException) throw verificationError
+                    val errorCode = extractAuthErrorCode(verificationError) ?: "unknown"
+                    Log.w(
+                        AUTH_TAG,
+                        "Account created, but verification email could not be sent (code=$errorCode).",
+                        verificationError
+                    )
+                    verificationErrorMessage = authErrorMessage(verificationError)
+                    false
+                }
             }
 
             Log.i(AUTH_TAG, "Friends Account created successfully (verificationSent=$verificationSent).")
@@ -178,7 +255,8 @@ fun createFriendsAccount(
                 FriendsAccountRegistrationResult(
                     user = user,
                     username = cleanUsername,
-                    verificationEmailSent = verificationSent
+                    verificationEmailSent = verificationSent,
+                    verificationError = verificationErrorMessage
                 )
             )
         } catch (cancelled: CancellationException) {
@@ -266,13 +344,20 @@ fun sendFriendsPasswordReset(
 suspend fun resendFriendsVerificationEmail(): Result<Unit> = runCatching {
     val user = Firebase.auth.currentUser
         ?: throw IllegalStateException("No active Friends Account session.")
+    if (user.email.isNullOrBlank()) {
+        throw IllegalStateException("This account does not have an email address linked.")
+    }
     user.sendEmailVerification().await()
     Unit
 }.fold(
-    onSuccess = { Result.success(Unit) },
+    onSuccess = {
+        Log.i(AUTH_TAG, "Verification email resent successfully.")
+        Result.success(Unit)
+    },
     onFailure = { err ->
         if (err is CancellationException) throw err
-        Log.w(AUTH_TAG, "Resend verification email failed.", err)
+        val errorCode = extractAuthErrorCode(err) ?: "unknown"
+        Log.w(AUTH_TAG, "Resend verification email failed (code=$errorCode).", err)
         Result.failure(IllegalStateException(authErrorMessage(err)))
     }
 )
@@ -281,12 +366,27 @@ suspend fun reloadFriendsAccount(): Result<Boolean> = runCatching {
     val user = Firebase.auth.currentUser
         ?: throw IllegalStateException("No active Friends Account session.")
     user.reload().await()
-    Firebase.auth.currentUser?.isEmailVerified ?: false
+    val refreshedUser = Firebase.auth.currentUser
+    val verified = refreshedUser?.isEmailVerified == true
+    if (verified) {
+        runCatching {
+            refreshedUser.getIdToken(true).await()
+        }.onFailure { tokenError ->
+            if (tokenError is CancellationException) throw tokenError
+            Log.w(
+                AUTH_TAG,
+                "Email is verified, but ID token refresh failed (code=${extractAuthErrorCode(tokenError) ?: "unknown"}).",
+                tokenError
+            )
+        }
+    }
+    verified
 }.fold(
     onSuccess = { Result.success(it) },
     onFailure = { err ->
         if (err is CancellationException) throw err
-        Log.w(AUTH_TAG, "Account reload failed.", err)
+        val errorCode = extractAuthErrorCode(err) ?: "unknown"
+        Log.w(AUTH_TAG, "Account reload failed (code=$errorCode).", err)
         Result.failure(IllegalStateException(authErrorMessage(err)))
     }
 )

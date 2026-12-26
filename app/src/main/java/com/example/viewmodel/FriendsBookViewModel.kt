@@ -44,12 +44,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class FriendsBookViewModel(
     val uid: String,
-    val isVerifiedAdmin: Boolean,
+    initialIsVerifiedAdmin: Boolean,
     private val repository: FriendsBookRepository,
     private val aiRepository: FriendsBookAiRepository,
     private val preferences: AppPreferences,
     private val preferredUsername: String? = null,
-    initialStatusMessage: String? = null
+    initialStatusMessage: String? = null,
+    initialVerificationNotice: String? = null,
+    initialVerificationError: String? = null
 ) : ViewModel() {
 
     private fun <T> Flow<T>.toUiState(fallbackMessage: String): StateFlow<UiState<T>> =
@@ -191,8 +193,19 @@ class FriendsBookViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val adminReports: StateFlow<List<Report>> =
-        if (isVerifiedAdmin) {
+    private val _isVerifiedAdminState = MutableStateFlow(initialIsVerifiedAdmin)
+    val isVerifiedAdminState: StateFlow<Boolean> = _isVerifiedAdminState.asStateFlow()
+    val isVerifiedAdmin: Boolean
+        get() = _isVerifiedAdminState.value
+
+    private val _adminReports = MutableStateFlow<List<Report>>(emptyList())
+    val adminReports: StateFlow<List<Report>> = _adminReports.asStateFlow()
+    private val adminReportsStarted = AtomicBoolean(false)
+
+    private fun startAdminReportsIfEligible() {
+        if (!_isVerifiedAdminState.value) return
+        if (!adminReportsStarted.compareAndSet(false, true)) return
+        viewModelScope.launch {
             repository.observeAdminReports(uid)
                 .catch { error ->
                     val firestoreError = generateSequence(error) { it.cause }
@@ -201,10 +214,9 @@ class FriendsBookViewModel(
                     if (firestoreError == null && error is CancellationException) throw error
                     emit(emptyList())
                 }
-                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
-        } else {
-            MutableStateFlow<List<Report>>(emptyList()).asStateFlow()
+                .collect { reports -> _adminReports.value = reports }
         }
+    }
 
     val themeMode: StateFlow<ThemeMode> =
         preferences.themeMode
@@ -241,8 +253,18 @@ class FriendsBookViewModel(
     )
     val accountEmail: StateFlow<String> = _accountEmail.asStateFlow()
 
+    private val _verificationNotice = MutableStateFlow<String?>(initialVerificationNotice)
+    val verificationNotice: StateFlow<String?> = _verificationNotice.asStateFlow()
+
+    private val _verificationError = MutableStateFlow<String?>(initialVerificationError)
+    val verificationError: StateFlow<String?> = _verificationError.asStateFlow()
+
+    private val _isVerificationBusy = MutableStateFlow(false)
+    val isVerificationBusy: StateFlow<Boolean> = _isVerificationBusy.asStateFlow()
+
     private val deleteAccountGuard = AtomicBoolean(false)
     private val resetPasswordGuard = AtomicBoolean(false)
+    private val verificationGuard = AtomicBoolean(false)
 
     private val _aiCaptionState = MutableStateFlow<AiUiState<AiCaptionResult>>(AiUiState.Idle)
     val aiCaptionState: StateFlow<AiUiState<AiCaptionResult>> = _aiCaptionState.asStateFlow()
@@ -260,6 +282,7 @@ class FriendsBookViewModel(
     val aiSearchIdeasState: StateFlow<AiUiState<List<String>>> = _aiSearchIdeasState.asStateFlow()
 
     init {
+        startAdminReportsIfEligible()
         viewModelScope.launch {
             repository.ensureUserProfile(preferredUsername = preferredUsername).onFailure { e ->
                 _statusMessage.value = e.localizedMessage ?: "Could not initialize profile."
@@ -272,31 +295,73 @@ class FriendsBookViewModel(
     }
 
     fun resendVerificationEmail() {
+        if (!verificationGuard.compareAndSet(false, true)) return
+        _isVerificationBusy.value = true
+        _verificationError.value = null
         viewModelScope.launch {
-            resendFriendsVerificationEmail()
-                .onSuccess {
-                    _statusMessage.value = "Verification email sent. Check your inbox."
-                }
-                .onFailure { e ->
-                    _statusMessage.value = e.message ?: "Couldn't send verification email."
-                }
+            try {
+                resendFriendsVerificationEmail()
+                    .onSuccess {
+                        val msg = "Verification email sent. Check your Inbox and Spam/Junk folder."
+                        _verificationNotice.value = msg
+                        _verificationError.value = null
+                        _statusMessage.value = msg
+                    }
+                    .onFailure { e ->
+                        val err = e.message ?: "Couldn't send verification email."
+                        _verificationError.value = err
+                        _statusMessage.value = err
+                    }
+            } finally {
+                _isVerificationBusy.value = false
+                verificationGuard.set(false)
+            }
         }
     }
 
-    fun refreshVerificationStatus() {
+    fun refreshVerificationStatus(silentIfUnverified: Boolean = false) {
+        if (!verificationGuard.compareAndSet(false, true)) return
+        if (!silentIfUnverified) {
+            _isVerificationBusy.value = true
+        }
         viewModelScope.launch {
-            reloadFriendsAccount()
-                .onSuccess { verified ->
-                    _isEmailVerified.value = verified
-                    _statusMessage.value = if (verified) {
-                        "Your email address is verified."
-                    } else {
-                        "Email not verified yet. Open the link in your inbox and try again."
+            try {
+                reloadFriendsAccount()
+                    .onSuccess { verified ->
+                        val currentUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+                        val email = currentUser?.email.orEmpty()
+                        if (email.isNotBlank()) {
+                            _accountEmail.value = email
+                        }
+                        _isEmailVerified.value = verified
+                        val nowAdmin = email == com.example.data.AdminConfig.PRIMARY_ADMIN_EMAIL && verified
+                        if (nowAdmin && !_isVerifiedAdminState.value) {
+                            _isVerifiedAdminState.value = true
+                            startAdminReportsIfEligible()
+                        }
+                        if (verified) {
+                            val msg = "Your email address is verified."
+                            _verificationNotice.value = msg
+                            _verificationError.value = null
+                            _statusMessage.value = msg
+                        } else if (!silentIfUnverified) {
+                            val msg = "Email not verified yet. Open the link in your Inbox or Spam/Junk folder and try again."
+                            _verificationNotice.value = msg
+                            _verificationError.value = null
+                            _statusMessage.value = msg
+                        }
                     }
-                }
-                .onFailure { e ->
-                    _statusMessage.value = e.message ?: "Couldn't refresh account status."
-                }
+                    .onFailure { e ->
+                        if (!silentIfUnverified) {
+                            val err = e.message ?: "Couldn't refresh account status."
+                            _verificationError.value = err
+                            _statusMessage.value = err
+                        }
+                    }
+            } finally {
+                _isVerificationBusy.value = false
+                verificationGuard.set(false)
+            }
         }
     }
 
