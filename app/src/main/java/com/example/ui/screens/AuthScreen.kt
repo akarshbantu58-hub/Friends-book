@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -67,13 +68,13 @@ import com.example.data.FriendsBookRepository
 import com.example.data.createFriendsAccount
 import com.example.data.sendFriendsPasswordReset
 import com.example.data.signInToFriendsAccount
+import com.example.ui.components.DeveloperCreditBadge
 import com.example.ui.components.FriendsBookWordmark
-import com.example.ui.components.HairlineDivider
-import com.example.ui.theme.ActionBlue
+import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.StoryAmber
 import com.example.ui.theme.StoryCoral
 import com.example.ui.theme.StoryMagenta
-import com.example.ui.theme.StoryPlum
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Job
 import java.util.concurrent.atomic.AtomicBoolean
@@ -107,42 +108,52 @@ fun AuthScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
-            contentAlignment = Alignment.Center
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            FriendsBookColors.Accent.copy(alpha = 0.09f),
+                            MaterialTheme.colorScheme.background,
+                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f)
+                        )
+                    )
+                )
+                .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 460.dp)
+                    .align(Alignment.Center)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 20.dp),
+                    .padding(horizontal = 20.dp, vertical = 20.dp)
+                    .padding(bottom = 44.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
-                        .size(width = 48.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Brush.horizontalGradient(listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum)))
+                        .size(width = 52.dp, height = 4.dp)
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(listOf(StoryAmber, StoryCoral, StoryMagenta)))
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(12.dp))
                 FriendsBookWordmark(fontSize = 46f)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Your Friends identity. Your social world.",
+                    text = "Moments, shared in warm light.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
 
                 val heroRes = R.drawable.img_auth_hero_1798127335645
                 val previewPainter = if (LocalInspectionMode.current) painterResource(heroRes) else null
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(4f / 3f)
-                        .clip(RoundedCornerShape(20.dp))
+                        .aspectRatio(16f / 10f)
+                        .clip(RoundedCornerShape(24.dp))
                 ) {
                     AsyncImage(
                         model = heroRes,
@@ -156,17 +167,17 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
-                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f))))
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = FriendsBookColors.Accent, modifier = Modifier.size(16.dp))
                             Text("Moments • Stories • Reels • Direct", style = MaterialTheme.typography.labelMedium, color = Color.White)
                         }
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(14.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -176,24 +187,37 @@ fun AuthScreen(
                     HighlightPill(Icons.Outlined.Lock, "Private Controls")
                 }
 
-                Spacer(Modifier.height(24.dp))
-                Text(
-                    text = if (isCreateAccount) "Create your Friends Account" else "Welcome back",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = if (isCreateAccount) {
-                        "Start with your email, password, and a unique username."
-                    } else {
-                        "Log in with your Friends Account email and password."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 5.dp, bottom = 16.dp)
-                )
+                Spacer(Modifier.height(20.dp))
+
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    alpha = 0.86f,
+                    shadowElevation = 10.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = if (isCreateAccount) "Create your Friends Account" else "Welcome back",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = if (isCreateAccount) {
+                                "Start with your email, password, and a unique username."
+                            } else {
+                                "Log in with your Friends Account email and password."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 5.dp, bottom = 16.dp)
+                        )
 
                 AnimatedVisibility(visible = isCreateAccount) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -210,6 +234,7 @@ fun AuthScreen(
                             placeholder = { Text("yourname") },
                             leadingIcon = { Text("@", fontWeight = FontWeight.SemiBold) },
                             supportingText = { Text("3–30 characters: lowercase letters, numbers, . or _") },
+                            shape = RoundedCornerShape(16.dp),
                             singleLine = true,
                             enabled = !isLoading
                         )
@@ -229,6 +254,7 @@ fun AuthScreen(
                     label = { Text("Email address") },
                     placeholder = { Text("you@example.com") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    shape = RoundedCornerShape(16.dp),
                     singleLine = true,
                     enabled = !isLoading
                 )
@@ -256,6 +282,7 @@ fun AuthScreen(
                     supportingText = if (isCreateAccount) {
                         { Text("At least 6 characters") }
                     } else null,
+                    shape = RoundedCornerShape(16.dp),
                     singleLine = true,
                     enabled = !isLoading
                 )
@@ -275,6 +302,7 @@ fun AuthScreen(
                             label = { Text("Confirm password") },
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            shape = RoundedCornerShape(16.dp),
                             singleLine = true,
                             enabled = !isLoading
                         )
@@ -366,15 +394,22 @@ fun AuthScreen(
                         if (job == null && !authInFlight.get()) isLoading = false
                     },
                     enabled = !isLoading,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ActionBlue, contentColor = Color.White),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(52.dp)
                         .testTag("friends_auth_submit")
                 ) {
                     if (isLoading) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
                         Spacer(Modifier.width(10.dp))
                         Text(if (isCreateAccount) "Creating account..." else "Logging in...")
                     } else {
@@ -444,16 +479,22 @@ fun AuthScreen(
                     ) { Text("Continue as Guest", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 }
 
-                Spacer(Modifier.height(18.dp))
-                HairlineDivider()
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Friends Account is protected by Firebase Authentication. A verification email is sent when you create an account.",
+                    text = "Protected by Firebase Authentication. A verification email is sent when you create an account.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
+                    }
+                }
             }
+
+            DeveloperCreditBadge(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            )
         }
     }
 }
@@ -463,14 +504,18 @@ private fun HighlightPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String
 ) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+    LiquidGlassSurface(
+        shape = CircleShape,
+        alpha = 0.78f,
+        shadowElevation = 2.dp
+    ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(14.dp))
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(14.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }

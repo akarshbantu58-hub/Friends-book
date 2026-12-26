@@ -50,13 +50,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.Post
 import com.example.data.UiState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatCompactCount
-import com.example.ui.theme.ActionBlue
+import com.example.ui.theme.FriendsBookColors
 import com.example.viewmodel.FriendsBookViewModel
 
 @Composable
@@ -124,94 +127,103 @@ fun ProfileScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp)
         ) {
             item(key = "profile_header") {
-                Column(
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    alpha = 0.88f,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 16.dp)
                     ) {
-                        StoryAvatar(
-                            avatarUrl = profile?.avatarUrl ?: "",
-                            username = profile?.username ?: "FB",
-                            size = 82.dp,
-                            hasUnseenStory = stories.any { it.userId == viewModel.uid }
-                        )
-                        Spacer(Modifier.width(20.dp))
                         Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.SpaceEvenly
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StatBlock(formatCompactCount(myPosts.size.toLong()), "Posts")
-                            StatBlock(formatCompactCount(profile?.followersCount ?: 0L), "Followers")
-                            StatBlock(formatCompactCount(profile?.followingCount ?: 0L), "Following")
+                            StoryAvatar(
+                                avatarUrl = profile?.avatarUrl ?: "",
+                                username = profile?.username ?: "FB",
+                                size = 82.dp,
+                                hasUnseenStory = stories.any { it.userId == viewModel.uid }
+                            )
+                            Spacer(Modifier.width(20.dp))
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                StatBlock(formatCompactCount(myPosts.size.toLong()), "Posts")
+                                StatBlock(formatCompactCount(profile?.followersCount ?: 0L), "Followers")
+                                StatBlock(formatCompactCount(profile?.followingCount ?: 0L), "Following")
+                            }
                         }
-                    }
 
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = profile?.displayName ?: "FriendsBook Member",
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                    if (!profile?.bio.isNullOrBlank()) {
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(12.dp))
                         Text(
-                            text = profile?.bio ?: "",
-                            style = MaterialTheme.typography.bodyMedium
+                            text = profile?.displayName ?: "FriendsBook Member",
+                            style = MaterialTheme.typography.titleSmall
                         )
-                    }
-                    if (!profile?.website.isNullOrBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = profile?.website ?: "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = ActionBlue
-                        )
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onOpenEditProfile,
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onBackground
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                        ) {
-                            Text("Edit profile", style = MaterialTheme.typography.labelLarge)
+                        if (!profile?.bio.isNullOrBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = profile?.bio ?: "",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         }
-                        Button(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, "Follow @${profile?.username ?: ""} on FriendsBook!")
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share profile"))
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onBackground
-                            ),
-                            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
+                        if (!profile?.website.isNullOrBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = profile?.website ?: "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Share profile", style = MaterialTheme.typography.labelLarge)
+                            Button(
+                                onClick = onOpenEditProfile,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Text("Edit profile", style = MaterialTheme.typography.labelLarge)
+                            }
+                            Button(
+                                onClick = {
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, "Follow @${profile?.username ?: ""} on FriendsBook!")
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Share profile"))
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Text("Share profile", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -294,14 +306,15 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 1.5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                                    .padding(horizontal = 14.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 rows[idx].forEach { post ->
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .clickable { onOpenPostComments(post) }
                                     ) {
                                         MediaImage(
@@ -343,14 +356,15 @@ fun ProfileScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(bottom = 1.5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                                    .padding(horizontal = 14.dp, vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 rows[idx].forEach { saved ->
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
                                             .aspectRatio(1f)
+                                            .clip(RoundedCornerShape(12.dp))
                                     ) {
                                         MediaImage(
                                             mediaKeyOrUrl = saved.mediaKey,
@@ -395,21 +409,22 @@ private fun ProfileTabIcon(
     Column(
         modifier = modifier
             .clickable(onClick = onClick)
-            .padding(top = 10.dp),
+            .padding(top = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(24.dp)
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(1.5.dp)
-                .background(if (selected) MaterialTheme.colorScheme.onBackground else Color.Transparent)
+                .fillMaxWidth(0.55f)
+                .height(2.5.dp)
+                .clip(CircleShape)
+                .background(if (selected) FriendsBookColors.Accent else Color.Transparent)
         )
     }
 }

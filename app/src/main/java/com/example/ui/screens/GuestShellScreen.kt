@@ -48,6 +48,9 @@ import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -72,6 +75,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,14 +93,15 @@ import com.example.data.AppPreferences
 import com.example.data.ThemeMode
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SidebarNavItem
 import com.example.ui.components.TabletNavigationSidebar
-import com.example.ui.theme.ActionBlue
+import com.example.ui.components.isDarkSurface
+import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.FriendsBookTheme
 import com.example.ui.theme.StoryAmber
 import com.example.ui.theme.StoryCoral
 import com.example.ui.theme.StoryMagenta
-import com.example.ui.theme.StoryPlum
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
@@ -202,80 +207,78 @@ fun GuestShellScreen(
                         )
                     }
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.statusBars)
                     ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            when (overlay) {
-                                GuestOverlay.CREATE -> GuestSignInPromptOverlay(
-                                    title = "Create & share",
-                                    message = "Sign in with your Friends Account to publish posts, stories, and reels and save drafts.",
-                                    icon = Icons.Outlined.PhotoCamera,
-                                    firebaseConfigured = firebaseConfigured,
-                                    onBack = { overlay = GuestOverlay.NONE },
-                                    onSignIn = onRequestSignIn
-                                )
-                                GuestOverlay.NOTIFICATIONS -> GuestSignInPromptOverlay(
-                                    title = "Notifications",
-                                    message = "Sign in with your Friends Account to see likes, comments, follow requests, and mentions.",
-                                    icon = Icons.Outlined.FavoriteBorder,
-                                    firebaseConfigured = firebaseConfigured,
-                                    onBack = { overlay = GuestOverlay.NONE },
-                                    onSignIn = onRequestSignIn
-                                )
-                                GuestOverlay.MESSAGES -> GuestSignInPromptOverlay(
-                                    title = "Direct messages",
-                                    message = "Sign in with your Friends Account to start private conversations, share notes, and sync chats in real time.",
-                                    icon = Icons.AutoMirrored.Outlined.Chat,
-                                    firebaseConfigured = firebaseConfigured,
-                                    onBack = { overlay = GuestOverlay.NONE },
-                                    onSignIn = onRequestSignIn
-                                )
-                                GuestOverlay.NONE -> {
-                                    AnimatedContent(
-                                        targetState = currentTab,
-                                        transitionSpec = {
-                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                                        },
-                                        label = "guest_tab_transition"
-                                    ) { tab ->
-                                        when (tab) {
-                                            GuestTab.HOME -> GuestHomeContent(
-                                                firebaseConfigured = firebaseConfigured,
-                                                onOpenNotifications = { overlay = GuestOverlay.NOTIFICATIONS },
-                                                onOpenMessages = { overlay = GuestOverlay.MESSAGES },
-                                                onOpenExplore = { currentTab = GuestTab.EXPLORE },
-                                                onOpenReels = { currentTab = GuestTab.REELS },
-                                                onRequestSignIn = onRequestSignIn
-                                            )
-                                            GuestTab.EXPLORE -> GuestExploreContent(
-                                                searchHistory = searchHistory,
-                                                firebaseConfigured = firebaseConfigured,
-                                                onAddSearch = { query ->
-                                                    scope.launch { preferences.addSearchQuery(query) }
-                                                },
-                                                onClearHistory = {
-                                                    scope.launch { preferences.clearSearchHistory() }
-                                                },
-                                                onRequestSignIn = onRequestSignIn
-                                            )
-                                            GuestTab.REELS -> GuestReelsContent(
-                                                firebaseConfigured = firebaseConfigured,
-                                                onRequestSignIn = onRequestSignIn
-                                            )
-                                            GuestTab.PROFILE -> GuestProfileContent(
-                                                themeMode = themeMode,
-                                                firebaseConfigured = firebaseConfigured,
-                                                onSelectTheme = { mode ->
-                                                    scope.launch { preferences.setThemeMode(mode) }
-                                                },
-                                                onRequestSignIn = onRequestSignIn
-                                            )
-                                            GuestTab.CREATE -> Unit
-                                        }
+                        when (overlay) {
+                            GuestOverlay.CREATE -> GuestSignInPromptOverlay(
+                                title = "Create & share",
+                                message = "Sign in with your Friends Account to publish posts, stories, and reels and save drafts.",
+                                icon = Icons.Outlined.PhotoCamera,
+                                firebaseConfigured = firebaseConfigured,
+                                onBack = { overlay = GuestOverlay.NONE },
+                                onSignIn = onRequestSignIn
+                            )
+                            GuestOverlay.NOTIFICATIONS -> GuestSignInPromptOverlay(
+                                title = "Notifications",
+                                message = "Sign in with your Friends Account to see likes, comments, follow requests, and mentions.",
+                                icon = Icons.Outlined.FavoriteBorder,
+                                firebaseConfigured = firebaseConfigured,
+                                onBack = { overlay = GuestOverlay.NONE },
+                                onSignIn = onRequestSignIn
+                            )
+                            GuestOverlay.MESSAGES -> GuestSignInPromptOverlay(
+                                title = "Direct messages",
+                                message = "Sign in with your Friends Account to start private conversations, share notes, and sync chats in real time.",
+                                icon = Icons.AutoMirrored.Outlined.Chat,
+                                firebaseConfigured = firebaseConfigured,
+                                onBack = { overlay = GuestOverlay.NONE },
+                                onSignIn = onRequestSignIn
+                            )
+                            GuestOverlay.NONE -> {
+                                AnimatedContent(
+                                    targetState = currentTab,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                    },
+                                    label = "guest_tab_transition"
+                                ) { tab ->
+                                    when (tab) {
+                                        GuestTab.HOME -> GuestHomeContent(
+                                            firebaseConfigured = firebaseConfigured,
+                                            onOpenNotifications = { overlay = GuestOverlay.NOTIFICATIONS },
+                                            onOpenMessages = { overlay = GuestOverlay.MESSAGES },
+                                            onOpenExplore = { currentTab = GuestTab.EXPLORE },
+                                            onOpenReels = { currentTab = GuestTab.REELS },
+                                            onRequestSignIn = onRequestSignIn
+                                        )
+                                        GuestTab.EXPLORE -> GuestExploreContent(
+                                            searchHistory = searchHistory,
+                                            firebaseConfigured = firebaseConfigured,
+                                            onAddSearch = { query ->
+                                                scope.launch { preferences.addSearchQuery(query) }
+                                            },
+                                            onClearHistory = {
+                                                scope.launch { preferences.clearSearchHistory() }
+                                            },
+                                            onRequestSignIn = onRequestSignIn
+                                        )
+                                        GuestTab.REELS -> GuestReelsContent(
+                                            firebaseConfigured = firebaseConfigured,
+                                            onRequestSignIn = onRequestSignIn
+                                        )
+                                        GuestTab.PROFILE -> GuestProfileContent(
+                                            themeMode = themeMode,
+                                            firebaseConfigured = firebaseConfigured,
+                                            onSelectTheme = { mode ->
+                                                scope.launch { preferences.setThemeMode(mode) }
+                                            },
+                                            onRequestSignIn = onRequestSignIn
+                                        )
+                                        GuestTab.CREATE -> Unit
                                     }
                                 }
                             }
@@ -288,7 +291,8 @@ fun GuestShellScreen(
                                 onSelectTab = { tab ->
                                     if (tab == GuestTab.CREATE) overlay = GuestOverlay.CREATE
                                     else currentTab = tab
-                                }
+                                },
+                                modifier = Modifier.align(Alignment.BottomCenter)
                             )
                         }
                     }
@@ -347,7 +351,7 @@ private fun GuestHomeContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
@@ -395,13 +399,14 @@ private fun GuestHomeContent(
             }
 
             item {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    alpha = 0.86f,
+                    shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
@@ -420,14 +425,14 @@ private fun GuestHomeContent(
                         if (firebaseConfigured) {
                             Button(
                                 onClick = onRequestSignIn,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = ActionBlue,
-                                    contentColor = Color.White
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .height(50.dp)
                                     .testTag("guest_home_sign_in_button")
                             ) {
                                 Text(
@@ -447,7 +452,7 @@ private fun GuestHomeContent(
                 ) {
                     OutlinedButton(
                         onClick = onOpenExplore,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -458,7 +463,7 @@ private fun GuestHomeContent(
                     }
                     OutlinedButton(
                         onClick = onOpenReels,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -504,7 +509,7 @@ private fun GuestExploreContent(
                         }
                     }
                 },
-                shape = RoundedCornerShape(12.dp),
+                shape = CircleShape,
                 modifier = Modifier
                     .weight(1f)
                     .testTag("guest_search_input")
@@ -517,8 +522,11 @@ private fun GuestExploreContent(
                     }
                 },
                 enabled = query.isNotBlank(),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ActionBlue, contentColor = Color.White),
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
                 modifier = Modifier.height(48.dp)
             ) {
                 Text("Save")
@@ -528,7 +536,7 @@ private fun GuestExploreContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (searchHistory.isNotEmpty()) {
@@ -543,7 +551,7 @@ private fun GuestExploreContent(
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = onClearHistory) {
-                            Text("Clear", color = ActionBlue)
+                            Text("Clear", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -551,7 +559,7 @@ private fun GuestExploreContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { query = term }
                             .padding(horizontal = 8.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -570,20 +578,21 @@ private fun GuestExploreContent(
 
             item {
                 Spacer(Modifier.height(8.dp))
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    alpha = 0.86f,
+                    shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(18.dp),
+                        modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Lock,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
@@ -600,14 +609,14 @@ private fun GuestExploreContent(
                         if (firebaseConfigured) {
                             Button(
                                 onClick = onRequestSignIn,
-                                shape = RoundedCornerShape(10.dp),
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = ActionBlue,
-                                    contentColor = Color.White
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .height(50.dp)
                             ) {
                                 Text("Log in with Friends Account")
                             }
@@ -643,7 +652,7 @@ private fun GuestReelsContent(
                     .clip(CircleShape)
                     .border(
                         width = 2.dp,
-                        brush = Brush.linearGradient(listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum)),
+                        brush = Brush.linearGradient(listOf(StoryAmber, StoryCoral, StoryMagenta)),
                         shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -670,14 +679,14 @@ private fun GuestReelsContent(
                 Spacer(Modifier.height(4.dp))
                 Button(
                     onClick = onRequestSignIn,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ActionBlue,
-                        contentColor = Color.White
+                        containerColor = FriendsBookColors.Accent,
+                        contentColor = Color(0xFF2B1700)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(50.dp)
                 ) {
                     Text(
                         text = "Log in with Friends Account",
@@ -725,7 +734,7 @@ private fun GuestProfileContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item {
@@ -742,7 +751,7 @@ private fun GuestProfileContent(
                             .border(
                                 width = 2.dp,
                                 brush = Brush.linearGradient(
-                                    listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum)
+                                    listOf(StoryAmber, StoryCoral, StoryMagenta)
                                 ),
                                 shape = CircleShape
                             ),
@@ -782,17 +791,17 @@ private fun GuestProfileContent(
 
             if (firebaseConfigured) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(
                             onClick = onRequestSignIn,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = ActionBlue,
-                                contentColor = Color.White
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .height(50.dp)
                                 .testTag("guest_profile_sign_in_button")
                         ) {
                             Text(
@@ -802,7 +811,7 @@ private fun GuestProfileContent(
                         }
                         OutlinedButton(
                             onClick = onRequestSignIn,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -815,37 +824,45 @@ private fun GuestProfileContent(
             }
 
             item {
-                HairlineDivider()
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                LiquidGlassSurface(
+                    shape = RoundedCornerShape(24.dp),
+                    alpha = 0.86f,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text("Appearance", style = MaterialTheme.typography.bodyLarge)
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        val selected = themeMode == mode
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (selected) ActionBlue else MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .clickable { onSelectTheme(mode) }
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = mode.label,
-                                    color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
+                            Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Text("Appearance", style = MaterialTheme.typography.bodyLarge)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ThemeMode.entries.forEach { mode ->
+                                val selected = themeMode == mode
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onSelectTheme(mode) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = mode.label,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -918,14 +935,14 @@ private fun GuestSignInPromptOverlay(
                     Spacer(Modifier.height(4.dp))
                     Button(
                         onClick = onSignIn,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ActionBlue,
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(50.dp)
                     ) {
                         Text("Log in with Friends Account")
                     }
@@ -939,29 +956,61 @@ private fun GuestSignInPromptOverlay(
 private fun GuestBottomBar(
     currentTab: GuestTab,
     darkStyle: Boolean,
-    onSelectTab: (GuestTab) -> Unit
+    onSelectTab: (GuestTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val bgColor = if (darkStyle) Color.Black else MaterialTheme.colorScheme.background
-    val iconColor = if (darkStyle) Color.White else MaterialTheme.colorScheme.onBackground
+    val isDark = darkStyle || isDarkSurface()
+    val activeTint = if (darkStyle) FriendsBookColors.Accent else MaterialTheme.colorScheme.primary
+    val inactiveTint = if (darkStyle) {
+        Color.White.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
-    Surface(
-        color = bgColor,
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-            if (!darkStyle) HairlineDivider()
+        LiquidGlassSurface(
+            shape = CircleShape,
+            alpha = if (darkStyle) 0.72f else 0.88f,
+            shadowElevation = 12.dp,
+            darkStyle = isDark,
+            containerColor = if (darkStyle) {
+                Color(0xFF1A1410).copy(alpha = 0.76f)
+            } else if (isDark) {
+                FriendsBookColors.DarkSurfaceContainerLow.copy(alpha = 0.88f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(60.dp)
+                    .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 GuestTab.entries.forEach { tab ->
                     val selected = currentTab == tab
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        label = "guest_dock_scale_${tab.name}"
+                    )
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) activeTint.copy(alpha = if (darkStyle) 0.22f else 0.14f)
+                                else Color.Transparent
+                            )
                             .clickable { onSelectTab(tab) }
                             .testTag(tab.testTag),
                         contentAlignment = Alignment.Center
@@ -969,8 +1018,10 @@ private fun GuestBottomBar(
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = tab.label,
-                            tint = if (selected) iconColor else iconColor.copy(alpha = 0.72f),
-                            modifier = Modifier.size(26.dp)
+                            tint = if (selected) activeTint else inactiveTint,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .scale(scale)
                         )
                     }
                 }

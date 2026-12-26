@@ -52,16 +52,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.BuiltInMedia
-import com.example.ui.theme.ActionBlue
 import com.example.ui.theme.CloseFriendsGreen
-import com.example.ui.theme.HeartRed
+import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.StoryAmber
 import com.example.ui.theme.StoryCoral
 import com.example.ui.theme.StoryMagenta
 import com.example.ui.theme.StoryPlum
 import com.example.ui.theme.StorySeenDark
 import com.example.ui.theme.StorySeenLight
-import com.example.ui.theme.VerifiedBlue
 import com.example.ui.theme.WordmarkFontFamily
 import com.google.firebase.Timestamp
 
@@ -95,7 +93,7 @@ fun VerifiedBadge(modifier: Modifier = Modifier, size: Dp = 15.dp) {
     Icon(
         imageVector = Icons.Filled.Verified,
         contentDescription = "Verified account",
-        tint = VerifiedBlue,
+        tint = FriendsBookColors.Accent,
         modifier = modifier.size(size)
     )
 }
@@ -116,7 +114,7 @@ fun StoryAvatar(
             listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum)
         )
         isSeen -> {
-            val muted = if (MaterialTheme.colorScheme.background == Color.Black) StorySeenDark else StorySeenLight
+            val muted = if (isDarkSurface()) StorySeenDark else StorySeenLight
             Brush.linearGradient(listOf(muted, muted))
         }
         else -> null
@@ -221,7 +219,7 @@ fun DoubleTapHeartOverlay(visible: Boolean, modifier: Modifier = Modifier) {
         Icon(
             imageVector = Icons.Filled.Favorite,
             contentDescription = null,
-            tint = Color.White,
+            tint = FriendsBookColors.Accent,
             modifier = modifier
                 .size(96.dp)
                 .scale(scale)
@@ -326,8 +324,12 @@ fun EmptyStateView(
             Spacer(Modifier.height(20.dp))
             Button(
                 onClick = onAction,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ActionBlue)
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier.height(48.dp)
             ) {
                 Text(actionLabel, style = MaterialTheme.typography.labelLarge)
             }
@@ -337,11 +339,11 @@ fun EmptyStateView(
             Text(
                 text = secondaryActionLabel,
                 style = MaterialTheme.typography.labelLarge,
-                color = ActionBlue,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(CircleShape)
                     .clickable(onClick = onSecondaryAction)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp)
             )
         }
     }

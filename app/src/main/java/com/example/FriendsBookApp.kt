@@ -30,10 +30,14 @@ import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -55,6 +59,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -71,9 +77,10 @@ import com.example.data.FriendsBookRepository
 import com.example.data.Post
 import com.example.data.ThemeMode
 import com.example.data.UiState
-import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.SidebarNavItem
 import com.example.ui.components.TabletNavigationSidebar
+import com.example.ui.components.isDarkSurface
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateScreen
@@ -85,7 +92,7 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReelsScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.theme.ActionBlue
+import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.FriendsBookTheme
 import com.example.viewmodel.FriendsBookViewModel
 import com.google.firebase.Firebase
@@ -187,13 +194,14 @@ fun FriendsBookApp() {
                             guestModeOverride = true
                             scope.launch { preferences.setGuestMode(true) }
                         },
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ActionBlue,
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .padding(top = 16.dp)
-                            .height(48.dp)
+                            .height(50.dp)
                             .testTag("skip_sign_in_button")
                     ) {
                         Text("Continue as Guest")
@@ -410,98 +418,96 @@ private fun FriendsBookAuthenticatedShell(
                         )
                     }
 
-                    Column(
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .windowInsetsPadding(WindowInsets.statusBars)
                     ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            when (val active = overlay) {
-                                is OverlayRoute.Create -> {
-                                    CreateScreen(
-                                        initialMode = active.mode,
-                                        viewModel = viewModel,
-                                        onBack = { overlay = OverlayRoute.None },
-                                        onPublished = {
-                                            overlay = OverlayRoute.None
-                                            currentTab = if (active.mode == "reel") MainTab.REELS else MainTab.HOME
-                                        }
-                                    )
-                                }
-                                is OverlayRoute.Notifications -> {
-                                    NotificationsScreen(
-                                        viewModel = viewModel,
-                                        onBack = { overlay = OverlayRoute.None }
-                                    )
-                                }
-                                is OverlayRoute.Messages -> {
-                                    DirectMessagesScreen(
-                                        viewModel = viewModel,
-                                        initialConversationId = active.conversationId,
-                                        onBack = { overlay = OverlayRoute.None }
-                                    )
-                                }
-                                is OverlayRoute.Settings -> {
-                                    SettingsScreen(
-                                        viewModel = viewModel,
-                                        initialSection = active.section,
-                                        onBack = { overlay = OverlayRoute.None },
-                                        onSignedOut = onSignedOut
-                                    )
-                                }
-                                is OverlayRoute.None -> {
-                                    AnimatedContent(
-                                        targetState = currentTab,
-                                        transitionSpec = {
-                                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                                        },
-                                        label = "authenticated_tab_transition"
-                                    ) { tab ->
-                                        when (tab) {
-                                            MainTab.HOME -> HomeScreen(
-                                                viewModel = viewModel,
-                                                onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
-                                                onOpenNotifications = { overlay = OverlayRoute.Notifications },
-                                                onOpenMessages = { overlay = OverlayRoute.Messages() },
-                                                onOpenUserProfile = { uid ->
-                                                    if (uid == viewModel.uid) {
-                                                        currentTab = MainTab.PROFILE
-                                                    } else {
-                                                        overlay = OverlayRoute.Messages()
-                                                    }
+                        when (val active = overlay) {
+                            is OverlayRoute.Create -> {
+                                CreateScreen(
+                                    initialMode = active.mode,
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onPublished = {
+                                        overlay = OverlayRoute.None
+                                        currentTab = if (active.mode == "reel") MainTab.REELS else MainTab.HOME
+                                    }
+                                )
+                            }
+                            is OverlayRoute.Notifications -> {
+                                NotificationsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None }
+                                )
+                            }
+                            is OverlayRoute.Messages -> {
+                                DirectMessagesScreen(
+                                    viewModel = viewModel,
+                                    initialConversationId = active.conversationId,
+                                    onBack = { overlay = OverlayRoute.None }
+                                )
+                            }
+                            is OverlayRoute.Settings -> {
+                                SettingsScreen(
+                                    viewModel = viewModel,
+                                    initialSection = active.section,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onSignedOut = onSignedOut
+                                )
+                            }
+                            is OverlayRoute.None -> {
+                                AnimatedContent(
+                                    targetState = currentTab,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(140))
+                                    },
+                                    label = "authenticated_tab_transition"
+                                ) { tab ->
+                                    when (tab) {
+                                        MainTab.HOME -> HomeScreen(
+                                            viewModel = viewModel,
+                                            onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
+                                            onOpenNotifications = { overlay = OverlayRoute.Notifications },
+                                            onOpenMessages = { overlay = OverlayRoute.Messages() },
+                                            onOpenUserProfile = { uid ->
+                                                if (uid == viewModel.uid) {
+                                                    currentTab = MainTab.PROFILE
+                                                } else {
+                                                    overlay = OverlayRoute.Messages()
                                                 }
-                                            )
-                                            MainTab.EXPLORE -> ExploreScreen(
-                                                viewModel = viewModel,
-                                                onOpenUserProfile = { uid ->
-                                                    if (uid == viewModel.uid) currentTab = MainTab.PROFILE
-                                                    else overlay = OverlayRoute.Messages()
-                                                },
-                                                onOpenPostComments = { post -> commentModalPost = post }
-                                            )
-                                            MainTab.REELS -> ReelsScreen(
-                                                viewModel = viewModel,
-                                                onOpenCreateReel = { overlay = OverlayRoute.Create("reel") },
-                                                onOpenAuthor = { uid ->
-                                                    if (uid == viewModel.uid) currentTab = MainTab.PROFILE
-                                                }
-                                            )
-                                            MainTab.PROFILE -> ProfileScreen(
-                                                viewModel = viewModel,
-                                                onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
-                                                onOpenSettings = { overlay = OverlayRoute.Settings("menu") },
-                                                onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
-                                                onOpenPostComments = { post -> commentModalPost = post }
-                                            )
-                                            MainTab.CREATE -> Unit
-                                        }
+                                            }
+                                        )
+                                        MainTab.EXPLORE -> ExploreScreen(
+                                            viewModel = viewModel,
+                                            onOpenUserProfile = { uid ->
+                                                if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                                else overlay = OverlayRoute.Messages()
+                                            },
+                                            onOpenPostComments = { post -> commentModalPost = post }
+                                        )
+                                        MainTab.REELS -> ReelsScreen(
+                                            viewModel = viewModel,
+                                            onOpenCreateReel = { overlay = OverlayRoute.Create("reel") },
+                                            onOpenAuthor = { uid ->
+                                                if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                            }
+                                        )
+                                        MainTab.PROFILE -> ProfileScreen(
+                                            viewModel = viewModel,
+                                            onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
+                                            onOpenSettings = { overlay = OverlayRoute.Settings("menu") },
+                                            onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
+                                            onOpenPostComments = { post -> commentModalPost = post }
+                                        )
+                                        MainTab.CREATE -> Unit
                                     }
                                 }
                             }
                         }
 
-                        // Compact mobile bottom tab bar
+                        // Floating Liquid Glass mobile bottom dock
                         if (!useSidebar && overlay is OverlayRoute.None) {
                             FriendsBookBottomBar(
                                 currentTab = currentTab,
@@ -509,7 +515,8 @@ private fun FriendsBookAuthenticatedShell(
                                 onSelectTab = { tab ->
                                     if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
                                     else currentTab = tab
-                                }
+                                },
+                                modifier = Modifier.align(Alignment.BottomCenter)
                             )
                         }
                     }
@@ -531,29 +538,61 @@ private fun FriendsBookAuthenticatedShell(
 private fun FriendsBookBottomBar(
     currentTab: MainTab,
     darkStyle: Boolean,
-    onSelectTab: (MainTab) -> Unit
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val bgColor = if (darkStyle) Color.Black else MaterialTheme.colorScheme.background
-    val iconColor = if (darkStyle) Color.White else MaterialTheme.colorScheme.onBackground
+    val isDark = darkStyle || isDarkSurface()
+    val activeTint = if (darkStyle) FriendsBookColors.Accent else MaterialTheme.colorScheme.primary
+    val inactiveTint = if (darkStyle) {
+        Color.White.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
-    Surface(
-        color = bgColor,
-        modifier = Modifier.fillMaxWidth()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
-            if (!darkStyle) HairlineDivider()
+        LiquidGlassSurface(
+            shape = CircleShape,
+            alpha = if (darkStyle) 0.72f else 0.88f,
+            shadowElevation = 12.dp,
+            darkStyle = isDark,
+            containerColor = if (darkStyle) {
+                Color(0xFF1A1410).copy(alpha = 0.76f)
+            } else if (isDark) {
+                FriendsBookColors.DarkSurfaceContainerLow.copy(alpha = 0.88f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp),
+                    .height(60.dp)
+                    .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceAround,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MainTab.entries.forEach { tab ->
                     val selected = currentTab == tab
+                    val scale by animateFloatAsState(
+                        targetValue = if (selected) 1.12f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        label = "dock_scale_${tab.name}"
+                    )
                     Box(
                         modifier = Modifier
                             .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (selected) activeTint.copy(alpha = if (darkStyle) 0.22f else 0.14f)
+                                else Color.Transparent
+                            )
                             .clickable { onSelectTab(tab) }
                             .testTag(tab.testTag),
                         contentAlignment = Alignment.Center
@@ -561,8 +600,10 @@ private fun FriendsBookBottomBar(
                         Icon(
                             imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
                             contentDescription = tab.label,
-                            tint = if (selected) iconColor else iconColor.copy(alpha = 0.72f),
-                            modifier = Modifier.size(26.dp)
+                            tint = if (selected) activeTint else inactiveTint,
+                            modifier = Modifier
+                                .size(24.dp)
+                                .scale(scale)
                         )
                     }
                 }

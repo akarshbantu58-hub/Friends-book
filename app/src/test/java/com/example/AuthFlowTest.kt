@@ -62,6 +62,7 @@ class AuthFlowTest {
         composeRule.onNodeWithText("Log in").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("friends_auth_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("skip_sign_in_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Developed by Akarsh").assertIsDisplayed()
         composeRule.onAllNodesWithText("Google", substring = true, ignoreCase = true)
             .assertCountEquals(0)
     }

@@ -50,11 +50,14 @@ import com.example.data.AiUiState
 import com.example.data.Post
 import com.example.data.UiState
 import com.example.data.UserProfile
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
-import com.example.ui.theme.ActionBlue
+import com.example.ui.theme.FriendsBookColors
 import com.example.viewmodel.FriendsBookViewModel
 
 @Composable
@@ -114,7 +117,7 @@ fun ExploreScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // iOS pill search bar
+        // Liquid Glass pill search bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -122,26 +125,27 @@ fun ExploreScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
+            LiquidGlassSurface(
+                shape = CircleShape,
+                alpha = 0.88f,
+                shadowElevation = 6.dp,
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
+                    .height(48.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Search,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(19.dp)
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
                             Text(
@@ -157,9 +161,9 @@ fun ExploreScreen(
                             onValueChange = { query = it },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onSurface
                             ),
-                            cursorBrush = SolidColor(ActionBlue),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -178,24 +182,32 @@ fun ExploreScreen(
                 }
             }
 
-            IconButton(
-                onClick = {
-                    val target = query.ifBlank { activeTag ?: "photography" }
-                    viewModel.recordSearchQuery(target)
-                    viewModel.suggestExploreTopics(target)
-                }
+            LiquidGlassSurface(
+                shape = CircleShape,
+                alpha = 0.88f,
+                shadowElevation = 6.dp,
+                modifier = Modifier.size(48.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.AutoAwesome,
-                    contentDescription = "AI smart search ideas",
-                    tint = ActionBlue
-                )
+                IconButton(
+                    onClick = {
+                        val target = query.ifBlank { activeTag ?: "photography" }
+                        viewModel.recordSearchQuery(target)
+                        viewModel.suggestExploreTopics(target)
+                    },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = "AI smart search ideas",
+                        tint = FriendsBookColors.Accent
+                    )
+                }
             }
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 24.dp)
+            contentPadding = PaddingValues(bottom = 108.dp)
         ) {
             // Trending Hashtags
             item(key = "hashtags_row") {
@@ -230,7 +242,7 @@ fun ExploreScreen(
                         Text(
                             text = "Gemini is suggesting discovery topics...",
                             style = MaterialTheme.typography.labelSmall,
-                            color = ActionBlue,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
                     }
@@ -241,7 +253,7 @@ fun ExploreScreen(
                             Text(
                                 text = "AI Discovery Ideas",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = ActionBlue,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
                             )
                             LazyRow(
@@ -278,7 +290,7 @@ fun ExploreScreen(
                         )
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { viewModel.clearSearchHistory() }) {
-                            Text("Clear", style = MaterialTheme.typography.labelSmall, color = ActionBlue)
+                            Text("Clear", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                     LazyRow(
@@ -324,7 +336,7 @@ fun ExploreScreen(
                 }
             }
 
-            // Mixed-size Explore media grid (rows of 3 with 1.5dp hairline gap)
+            // Staggered rounded 16dp Explore media cards
             if (filteredPosts.isEmpty()) {
                 item(key = "explore_empty") {
                     EmptyStateView(
@@ -334,20 +346,23 @@ fun ExploreScreen(
                     )
                 }
             } else {
-                val rows = filteredPosts.chunked(3)
+                val rows = filteredPosts.chunked(2)
                 items(rows.size, key = { "row_$it" }) { rowIndex ->
                     val rowItems = rows[rowIndex]
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 1.5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+                            .padding(horizontal = 14.dp)
+                            .padding(bottom = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        rowItems.forEach { post ->
+                        rowItems.forEachIndexed { colIndex, post ->
+                            val aspect = if ((rowIndex + colIndex) % 3 == 0) 0.78f else 1.0f
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(if (rowIndex % 3 == 0) 0.85f else 1f)
+                                    .aspectRatio(aspect)
+                                    .clip(RoundedCornerShape(16.dp))
                                     .clickable { onOpenPostComments(post) }
                             ) {
                                 MediaImage(
@@ -357,19 +372,27 @@ fun ExploreScreen(
                                     modifier = Modifier.fillMaxSize()
                                 )
                                 if (post.mediaType == "reel") {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "Reel",
-                                        tint = Color.White,
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Black.copy(alpha = 0.45f),
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .padding(6.dp)
-                                            .size(20.dp)
-                                    )
+                                            .padding(8.dp)
+                                            .size(28.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PlayArrow,
+                                                contentDescription = "Reel",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                        repeat(3 - rowItems.size) {
+                        if (rowItems.size == 1) {
                             Spacer(Modifier.weight(1f))
                         }
                     }
@@ -386,15 +409,17 @@ private fun TagChip(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier.clickable(onClick = onClick)
+        shape = CircleShape,
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
         )
     }
 }
@@ -406,15 +431,17 @@ private fun SuggestedCreatorCard(
     onFollowToggle: () -> Unit,
     onOpen: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(18.dp),
+        alpha = 0.88f,
+        shadowElevation = 4.dp,
         modifier = Modifier
-            .width(142.dp)
+            .width(146.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onOpen)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             StoryAvatar(
@@ -445,15 +472,15 @@ private fun SuggestedCreatorCard(
             Spacer(Modifier.height(10.dp))
             Button(
                 onClick = onFollowToggle,
-                shape = RoundedCornerShape(8.dp),
+                shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isFollowing) MaterialTheme.colorScheme.background else ActionBlue,
-                    contentColor = if (isFollowing) MaterialTheme.colorScheme.onBackground else Color.White
+                    containerColor = if (isFollowing) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isFollowing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
+                    .height(38.dp)
             ) {
                 Text(
                     text = if (isFollowing) "Following" else "Follow",

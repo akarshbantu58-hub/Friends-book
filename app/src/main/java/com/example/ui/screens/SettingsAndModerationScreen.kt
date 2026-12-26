@@ -55,15 +55,18 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.ThemeMode
 import com.example.data.UiState
 import com.example.data.signOutFromFriendsBook
+import com.example.ui.components.DeveloperCreditBadge
 import com.example.ui.components.HairlineDivider
-import com.example.ui.theme.ActionBlue
-import com.example.ui.theme.HeartRed
+import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.FriendsBookViewModel
@@ -189,13 +192,16 @@ fun SettingsScreen(
                                 if (initialSection == "edit_profile") onBack() else section = "menu"
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ActionBlue),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(50.dp)
                     ) {
-                        Text("Save changes", color = Color.White)
+                        Text("Save changes")
                     }
                 }
             }
@@ -214,17 +220,19 @@ fun SettingsScreen(
                             listOf("everyone", "following", "off").forEach { opt ->
                                 val selected = privateSettings.commentControl == opt
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) ActionBlue else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.clickable {
-                                        viewModel.updatePrivateSettings(mapOf("commentControl" to opt))
-                                    }
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            viewModel.updatePrivateSettings(mapOf("commentControl" to opt))
+                                        }
                                 ) {
                                     Text(
                                         opt.replaceFirstChar { it.uppercase() },
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                         style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             }
@@ -238,17 +246,19 @@ fun SettingsScreen(
                             listOf("everyone", "following", "off").forEach { opt ->
                                 val selected = privateSettings.messagePermission == opt
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) ActionBlue else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier.clickable {
-                                        viewModel.updatePrivateSettings(mapOf("messagePermission" to opt))
-                                    }
+                                    shape = CircleShape,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            viewModel.updatePrivateSettings(mapOf("messagePermission" to opt))
+                                        }
                                 ) {
                                     Text(
                                         opt.replaceFirstChar { it.uppercase() },
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                         style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             }
@@ -291,7 +301,7 @@ fun SettingsScreen(
                                     hiddenWordInput = ""
                                 }
                             ) {
-                                Text("Add", color = ActionBlue)
+                                Text("Add", color = MaterialTheme.colorScheme.primary)
                             }
                         }
                         if (privateSettings.hiddenWords.isNotEmpty()) {
@@ -353,7 +363,7 @@ fun SettingsScreen(
                                         Text(
                                             text = report.status.uppercase(),
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (report.status == "resolved") SuccessGreen else HeartRed
+                                            color = if (report.status == "resolved") SuccessGreen else MaterialTheme.colorScheme.error
                                         )
                                     }
                                     if (report.details.isNotBlank()) {
@@ -379,18 +389,18 @@ fun SettingsScreen(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            alpha = 0.88f,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
@@ -429,6 +439,7 @@ fun SettingsScreen(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
                                             onClick = { viewModel.resendVerificationEmail() },
+                                            shape = CircleShape,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -438,6 +449,7 @@ fun SettingsScreen(
                                         }
                                         OutlinedButton(
                                             onClick = { viewModel.refreshVerificationStatus() },
+                                            shape = CircleShape,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -451,113 +463,159 @@ fun SettingsScreen(
                                     onClick = { viewModel.sendPasswordResetForCurrentUser() },
                                     modifier = Modifier.testTag("settings_password_reset_button")
                                 ) {
-                                    Text("Send password reset email", color = ActionBlue)
+                                    Text("Send password reset email", color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
                     }
 
                     item {
-                        SettingsRow(Icons.Outlined.PersonOutline, "Edit profile") { section = "edit_profile" }
-                        SettingsRow(Icons.Outlined.Lock, "Privacy, comments & hidden words") { section = "privacy" }
-                        SettingsRow(Icons.Outlined.Notifications, "Notification preferences") { section = "privacy" }
-                        SettingsRow(Icons.Outlined.Flag, "Report a problem or abuse") { showReportDialog = true }
-                        if (viewModel.isVerifiedAdmin) {
-                            SettingsRow(Icons.Outlined.AdminPanelSettings, "Admin Dashboard") { section = "admin" }
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            alpha = 0.88f,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                SettingsRow(Icons.Outlined.PersonOutline, "Edit profile") { section = "edit_profile" }
+                                SettingsRow(Icons.Outlined.Lock, "Privacy, comments & hidden words") { section = "privacy" }
+                                SettingsRow(Icons.Outlined.Notifications, "Notification preferences") { section = "privacy" }
+                                SettingsRow(Icons.Outlined.Flag, "Report a problem or abuse") { showReportDialog = true }
+                                if (viewModel.isVerifiedAdmin) {
+                                    SettingsRow(Icons.Outlined.AdminPanelSettings, "Admin Dashboard") { section = "admin" }
+                                }
+                            }
                         }
-                        HairlineDivider(modifier = Modifier.padding(vertical = 8.dp))
                     }
 
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            alpha = 0.88f,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Text("Appearance", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ThemeMode.entries.forEach { mode ->
-                                val selected = themeMode == mode
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (selected) ActionBlue else MaterialTheme.colorScheme.surfaceVariant,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable { viewModel.setThemeMode(mode) }
+                            Column(
+                                modifier = Modifier.padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(22.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Dark Liquid Glass Mode", style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            "Accent Theme · Champagne Amber",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FriendsBookColors.BrandAmber
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ThemeMode.entries.forEach { mode ->
+                                        val selected = themeMode == mode
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .clip(CircleShape)
+                                                .clickable { viewModel.setThemeMode(mode) }
+                                        ) {
+                                            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = mode.label,
+                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                    style = MaterialTheme.typography.labelMedium
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(24.dp),
+                            alpha = 0.88f,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            signOutFromFriendsBook(
+                                                scope = scope,
+                                                onSignOutComplete = onSignedOut,
+                                                inFlightGuard = signOutInFlight
+                                            )
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        .testTag("settings_logout_button"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.Logout,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
                                     Text(
-                                        text = mode.label,
-                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 12.dp)
+                                        text = "Log out",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            deletePassword = ""
+                                            deleteError = null
+                                            showDeleteDialog = true
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        .testTag("settings_delete_account_button"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Text(
+                                        text = "Delete Friends Account",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodyLarge
                                     )
                                 }
                             }
                         }
-                        HairlineDivider(modifier = Modifier.padding(vertical = 12.dp))
                     }
 
                     item {
-                        Row(
+                        androidx.compose.foundation.layout.Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    signOutFromFriendsBook(
-                                        scope = scope,
-                                        onSignOutComplete = onSignedOut,
-                                        inFlightGuard = signOutInFlight
-                                    )
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("settings_logout_button"),
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(top = 8.dp, bottom = 20.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = null,
-                                tint = HeartRed,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = "Log out",
-                                color = HeartRed,
-                                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    deletePassword = ""
-                                    deleteError = null
-                                    showDeleteDialog = true
-                                }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("settings_delete_account_button"),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = "Delete Friends Account",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
+                            DeveloperCreditBadge()
                         }
                     }
                 }
@@ -613,7 +671,11 @@ fun SettingsScreen(
             confirmButton = {
                 Button(
                     enabled = !deleteInProgress,
-                    colors = ButtonDefaults.buttonColors(containerColor = HeartRed, contentColor = Color.White),
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     onClick = {
                         deleteError = null
                         deleteInProgress = true

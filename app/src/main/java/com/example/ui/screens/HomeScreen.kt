@@ -45,6 +45,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -89,13 +90,13 @@ import com.example.ui.components.DoubleTapHeartOverlay
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatCompactCount
 import com.example.ui.components.formatRelativeTime
-import com.example.ui.theme.ActionBlue
-import com.example.ui.theme.HeartRed
+import com.example.ui.theme.FriendsBookColors
 import com.example.viewmodel.FriendsBookViewModel
 import kotlinx.coroutines.delay
 
@@ -142,92 +143,11 @@ fun HomeScreen(
         }
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Instagram iPhone-style top bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(start = 16.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FriendsBookWordmark(fontSize = 31f)
-            Spacer(Modifier.weight(1f))
-
-            IconButton(
-                onClick = { onOpenCreate("post") },
-                modifier = Modifier.testTag("home_create_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.AddBox,
-                    contentDescription = "Create post",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.size(25.dp)
-                )
-            }
-
-            IconButton(
-                onClick = onOpenNotifications,
-                modifier = Modifier.testTag("home_notifications_button")
-            ) {
-                Box {
-                    Icon(
-                        imageVector = Icons.Outlined.FavoriteBorder,
-                        contentDescription = "Notifications",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(25.dp)
-                    )
-                    if (unreadNotifCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .align(Alignment.TopEnd)
-                                .clip(CircleShape)
-                                .background(HeartRed)
-                        )
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = onOpenMessages,
-                modifier = Modifier.testTag("home_messages_button")
-            ) {
-                Box {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.Send,
-                        contentDescription = "Direct messages",
-                        tint = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.size(23.dp)
-                    )
-                    if (unreadDmCount > 0) {
-                        Surface(
-                            color = HeartRed,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .size(16.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = unreadDmCount.coerceAtMost(9).toString(),
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        HairlineDivider()
-
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { isRefreshing = true },
@@ -235,7 +155,8 @@ fun HomeScreen(
         ) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(top = 74.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Horizontal Stories Tray
                 item(key = "stories_tray") {
@@ -249,7 +170,6 @@ fun HomeScreen(
                             activeStory = story
                         }
                     )
-                    HairlineDivider()
                 }
 
                 when (val state = feedState) {
@@ -262,7 +182,7 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator(
-                                    color = ActionBlue,
+                                    color = MaterialTheme.colorScheme.primary,
                                     strokeWidth = 2.dp,
                                     modifier = Modifier.size(28.dp)
                                 )
@@ -327,6 +247,108 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Floating Liquid Glass top bar
+        LiquidGlassSurface(
+            shape = CircleShape,
+            alpha = 0.86f,
+            shadowElevation = 8.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(start = 18.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FriendsBookWordmark(fontSize = 29f)
+                Spacer(Modifier.weight(1f))
+
+                IconButton(
+                    onClick = { onOpenCreate("post") },
+                    modifier = Modifier.testTag("home_create_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddBox,
+                        contentDescription = "Create post",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onOpenNotifications,
+                    modifier = Modifier.testTag("home_notifications_button")
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Notifications",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        if (unreadNotifCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .align(Alignment.TopEnd)
+                                    .clip(CircleShape)
+                                    .background(FriendsBookColors.Accent)
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = onOpenMessages,
+                    modifier = Modifier.testTag("home_messages_button")
+                ) {
+                    Box {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Send,
+                            contentDescription = "Direct messages",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (unreadDmCount > 0) {
+                            Surface(
+                                color = FriendsBookColors.Accent,
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(16.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = unreadDmCount.coerceAtMost(9).toString(),
+                                        color = Color(0xFF2B1700),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Subtle floating pill FAB above the floating dock
+        ExtendedFloatingActionButton(
+            onClick = { onOpenCreate("post") },
+            shape = CircleShape,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+            text = { Text("New Post", fontWeight = FontWeight.SemiBold) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = 94.dp)
+        )
     }
 
     // Full-screen Story Viewer
@@ -393,7 +415,7 @@ private fun StoriesTray(
                     )
                     Surface(
                         shape = CircleShape,
-                        color = ActionBlue,
+                        color = FriendsBookColors.Accent,
                         modifier = Modifier
                             .size(22.dp)
                             .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
@@ -402,7 +424,7 @@ private fun StoriesTray(
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "Add to your story",
-                                tint = Color.White,
+                                tint = Color(0xFF2B1700),
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -465,6 +487,7 @@ private fun FeedPostCard(
 ) {
     var showHeartOverlay by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var captionExpanded by remember { mutableStateOf(false) }
 
     LaunchedEffect(showHeartOverlay) {
         if (showHeartOverlay) {
@@ -473,12 +496,20 @@ private fun FeedPostCard(
         }
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        // Post header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(24.dp),
+        alpha = 0.88f,
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Post header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             StoryAvatar(
@@ -554,9 +585,13 @@ private fun FeedPostCard(
                     )
                     if (isOwnPost) {
                         DropdownMenuItem(
-                            text = { Text("Delete", color = HeartRed) },
+                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                             leadingIcon = {
-                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = HeartRed)
+                                Icon(
+                                    Icons.Outlined.DeleteOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
                             },
                             onClick = {
                                 menuExpanded = false
@@ -568,12 +603,14 @@ private fun FeedPostCard(
             }
         }
 
-        // Media viewport (supports carousel pager + double-tap heart burst)
+        // Media viewport (rounded 18dp inner container + carousel pager + double-tap amber heart burst)
         val urls = post.mediaUrls.ifEmpty { listOf("") }
         val pagerState = rememberPagerState(pageCount = { urls.size })
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 10.dp)
+                .clip(RoundedCornerShape(18.dp))
                 .aspectRatio(if (post.mediaType == "reel") 4f / 5f else 4f / 4.2f)
                 .pointerInput(post.id) {
                     detectTapGestures(
@@ -631,7 +668,7 @@ private fun FeedPostCard(
                 Icon(
                     imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = if (isLiked) "Unlike post" else "Like post",
-                    tint = if (isLiked) HeartRed else MaterialTheme.colorScheme.onBackground,
+                    tint = if (isLiked) FriendsBookColors.Accent else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(25.dp)
                 )
             }
@@ -663,7 +700,7 @@ private fun FeedPostCard(
                                 .size(if (active) 6.dp else 5.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (active) ActionBlue
+                                    if (active) FriendsBookColors.Accent
                                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                 )
                         )
@@ -699,7 +736,7 @@ private fun FeedPostCard(
             }
 
             if (post.caption.isNotBlank() || post.hashtags.isNotEmpty()) {
-                val hashtagColor = ActionBlue
+                val hashtagColor = MaterialTheme.colorScheme.primary
                 val richCaption = buildAnnotatedString {
                     withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
                         append(post.authorUsername)
@@ -718,7 +755,10 @@ private fun FeedPostCard(
                 Text(
                     text = richCaption,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (captionExpanded) Int.MAX_VALUE else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { captionExpanded = !captionExpanded }
                 )
             }
 
@@ -738,6 +778,7 @@ private fun FeedPostCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
         }
     }
 }
@@ -942,11 +983,11 @@ fun CommentsBottomSheet(
                     Icon(
                         imageVector = Icons.Outlined.AutoAwesome,
                         contentDescription = null,
-                        tint = ActionBlue,
+                        tint = FriendsBookColors.Accent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(4.dp))
-                    Text("AI Replies", color = ActionBlue, style = MaterialTheme.typography.labelMedium)
+                    Text("AI Replies", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
                 }
             }
 
@@ -1086,7 +1127,7 @@ fun CommentsBottomSheet(
                         replyTargetId = null
                     }
                 ) {
-                    Text("Post", color = if (draftText.isNotBlank()) ActionBlue else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Post", color = if (draftText.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -1110,17 +1151,18 @@ fun ReportContentDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 reasons.forEach { reason ->
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selectedReason == reason) ActionBlue.copy(alpha = 0.14f)
-                        else MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selectedReason == reason) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        else MaterialTheme.colorScheme.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { selectedReason = reason }
                     ) {
                         Text(
                             text = reason,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (selectedReason == reason) ActionBlue else MaterialTheme.colorScheme.onBackground,
+                            color = if (selectedReason == reason) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                         )
                     }
@@ -1130,13 +1172,14 @@ fun ReportContentDialog(
                     onValueChange = { details = it },
                     label = { Text("Additional details (optional)") },
                     maxLines = 3,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = { onSubmit(selectedReason, details) }) {
-                Text("Submit Report", color = HeartRed)
+                Text("Submit Report", color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {

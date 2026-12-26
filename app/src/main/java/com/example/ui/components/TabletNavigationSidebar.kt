@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -37,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -57,11 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.ui.theme.ActionBlue
+import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.StoryAmber
 import com.example.ui.theme.StoryCoral
 import com.example.ui.theme.StoryMagenta
-import com.example.ui.theme.StoryPlum
 import com.example.ui.theme.WordmarkFontFamily
 
 @Immutable
@@ -78,13 +78,13 @@ private val ItemSpacing = 8.dp
 private val ItemStep = 60.dp
 
 /**
- * Adaptive iPad-inspired left sidebar for tablets and large screens.
+ * Floating Liquid Glass left sidebar for tablets and large screens.
  *
  * - Pins the FriendsBook identity at the top (`tablet_sidebar_brand`).
- * - Vertically centers the navigation items in the available height (`tablet_sidebar_center_nav`).
- * - Animates a sliding active-item pill indicator (`tablet_active_indicator`) aligned with the
- *   currently selected item around the vertical middle.
- * - Falls back cleanly to a scrollable column when vertical height is constrained (e.g. split-screen).
+ * - Vertically centers navigation items in the available height (`tablet_sidebar_center_nav`).
+ * - Animates a sliding amber-tinted pill indicator (`tablet_active_indicator`) around the
+ *   vertical middle with spring-scaled icons.
+ * - Falls back cleanly to a scrollable column when vertical height is constrained.
  */
 @Composable
 fun TabletNavigationSidebar(
@@ -99,19 +99,44 @@ fun TabletNavigationSidebar(
     isGuestFooter: Boolean = false,
     onFooterClick: (() -> Unit)? = null
 ) {
-    val bgColor = if (darkStyle) Color.Black else MaterialTheme.colorScheme.surface
-    val dividerColor = if (darkStyle) Color.White.copy(alpha = 0.14f) else MaterialTheme.colorScheme.outlineVariant
-    val primaryContent = if (darkStyle) Color.White else MaterialTheme.colorScheme.onBackground
-    val secondaryContent = if (darkStyle) Color.White.copy(alpha = 0.65f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val indicatorColor = if (darkStyle) Color.White.copy(alpha = 0.16f) else ActionBlue.copy(alpha = 0.12f)
-    val selectedTint = if (darkStyle) Color.White else ActionBlue
-    val sidebarWidth = if (expanded) 236.dp else 88.dp
+    val isDark = darkStyle || isDarkSurface()
+    val primaryContent = if (darkStyle) Color.White else MaterialTheme.colorScheme.onSurface
+    val secondaryContent = if (darkStyle) {
+        Color.White.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val selectedTint = if (darkStyle) FriendsBookColors.Accent else MaterialTheme.colorScheme.primary
+    val indicatorColor = if (darkStyle) {
+        FriendsBookColors.Accent.copy(alpha = 0.22f)
+    } else if (isDark) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    } else {
+        FriendsBookColors.Accent.copy(alpha = 0.16f)
+    }
+    val sidebarWidth = if (expanded) 236.dp else 84.dp
 
     val selectedIndex = items.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
 
-    Row(modifier = modifier.fillMaxHeight()) {
-        Surface(
-            color = bgColor,
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp)
+    ) {
+        LiquidGlassSurface(
+            shape = RoundedCornerShape(28.dp),
+            alpha = if (darkStyle) 0.78f else 0.88f,
+            shadowElevation = 10.dp,
+            darkStyle = isDark,
+            containerColor = if (darkStyle) {
+                Color(0xFF1A1410).copy(alpha = 0.82f)
+            } else if (isDark) {
+                FriendsBookColors.DarkSurfaceContainerLow.copy(alpha = 0.88f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
+            },
             modifier = Modifier
                 .width(sidebarWidth)
                 .fillMaxHeight()
@@ -121,9 +146,7 @@ fun TabletNavigationSidebar(
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = if (expanded) 16.dp else 12.dp, vertical = 18.dp)
+                    .padding(horizontal = if (expanded) 14.dp else 10.dp, vertical = 18.dp)
             ) {
                 val isShortHeight = maxHeight < 460.dp
 
@@ -156,9 +179,10 @@ fun TabletNavigationSidebar(
                         label = footerLabel,
                         sublabel = footerSublabel,
                         isGuest = isGuestFooter,
-                        darkStyle = darkStyle,
+                        darkStyle = isDark,
                         primaryContent = primaryContent,
                         secondaryContent = secondaryContent,
+                        selectedTint = selectedTint,
                         onClick = onFooterClick
                     )
                 }
@@ -206,12 +230,6 @@ fun TabletNavigationSidebar(
                 }
             }
         }
-
-        VerticalDivider(
-            thickness = 0.5.dp,
-            color = dividerColor,
-            modifier = Modifier.fillMaxHeight()
-        )
     }
 }
 
@@ -222,7 +240,7 @@ private fun SidebarBrandHeader(
     modifier: Modifier = Modifier
 ) {
     val gradient = remember {
-        Brush.linearGradient(listOf(StoryAmber, StoryCoral, StoryMagenta, StoryPlum))
+        Brush.linearGradient(listOf(StoryAmber, StoryCoral, StoryMagenta))
     }
     if (expanded) {
         Column(
@@ -231,8 +249,8 @@ private fun SidebarBrandHeader(
         ) {
             Box(
                 modifier = Modifier
-                    .size(width = 36.dp, height = 3.5.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .size(width = 38.dp, height = 3.5.dp)
+                    .clip(CircleShape)
                     .background(gradient)
             )
             FriendsBookWordmark(
@@ -244,9 +262,9 @@ private fun SidebarBrandHeader(
         Box(
             modifier = modifier
                 .size(46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .border(width = 1.5.dp, brush = gradient, shape = RoundedCornerShape(14.dp))
-                .background(color.copy(alpha = 0.04f)),
+                .clip(RoundedCornerShape(16.dp))
+                .border(width = 1.5.dp, brush = gradient, shape = RoundedCornerShape(16.dp))
+                .background(FriendsBookColors.Accent.copy(alpha = 0.08f)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -276,7 +294,7 @@ private fun CenteredNavItems(
     val indicatorOffsetY by animateDpAsState(
         targetValue = ItemStep * selectedIndex,
         animationSpec = spring(
-            dampingRatio = 0.82f,
+            dampingRatio = 0.80f,
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "tablet_sidebar_indicator_y"
@@ -291,8 +309,13 @@ private fun CenteredNavItems(
                 .offset(y = indicatorOffsetY)
                 .then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(60.dp))
                 .height(ItemHeight)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(CircleShape)
                 .background(indicatorColor)
+                .border(
+                    width = 1.dp,
+                    color = selectedTint.copy(alpha = 0.22f),
+                    shape = CircleShape
+                )
                 .testTag("tablet_active_indicator")
         )
 
@@ -313,13 +336,18 @@ private fun CenteredNavItems(
                     animationSpec = tween(durationMillis = 180),
                     label = "sidebar_label_tint_${item.id}"
                 )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.08f else 1f,
+                    animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                    label = "sidebar_icon_scale_${item.id}"
+                )
                 val interactionSource = remember { MutableInteractionSource() }
 
                 Row(
                     modifier = Modifier
                         .then(if (expanded) Modifier.fillMaxWidth() else Modifier.width(60.dp))
                         .height(ItemHeight)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(CircleShape)
                         .semantics { selected = isSelected }
                         .clickable(
                             interactionSource = interactionSource,
@@ -336,7 +364,9 @@ private fun CenteredNavItems(
                         imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
                         contentDescription = item.label,
                         tint = contentTint,
-                        modifier = Modifier.size(25.dp)
+                        modifier = Modifier
+                            .size(24.dp)
+                            .scale(iconScale)
                     )
                     if (expanded) {
                         Spacer(Modifier.width(14.dp))
@@ -366,9 +396,14 @@ private fun SidebarFooterSlot(
     darkStyle: Boolean,
     primaryContent: Color,
     secondaryContent: Color,
+    selectedTint: Color,
     onClick: (() -> Unit)?
 ) {
-    val pillBg = if (darkStyle) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+    val pillBg = if (darkStyle) {
+        Color.White.copy(alpha = 0.08f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
+    }
     val clickModifier = if (onClick != null) {
         Modifier.clickable(role = Role.Button, onClick = onClick)
     } else {
@@ -377,11 +412,11 @@ private fun SidebarFooterSlot(
 
     if (expanded) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(18.dp),
             color = pillBg,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .then(clickModifier)
                 .testTag("tablet_sidebar_footer")
         ) {
@@ -394,13 +429,13 @@ private fun SidebarFooterSlot(
                     modifier = Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(if (darkStyle) Color.White.copy(alpha = 0.14f) else ActionBlue.copy(alpha = 0.14f)),
+                        .background(selectedTint.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (isGuest) Icons.Outlined.PersonOutline else Icons.Outlined.Settings,
                         contentDescription = if (isGuest) "Guest mode" else "Account settings",
-                        tint = if (darkStyle) Color.White else ActionBlue,
+                        tint = selectedTint,
                         modifier = Modifier.size(18.dp)
                     )
                 }

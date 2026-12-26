@@ -68,11 +68,12 @@ import com.example.data.Post
 import com.example.data.UiState
 import com.example.ui.components.DoubleTapHeartOverlay
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.LiquidGlassSurface
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.components.formatCompactCount
-import com.example.ui.theme.HeartRed
+import com.example.ui.theme.FriendsBookColors
 import com.example.viewmodel.FriendsBookViewModel
 import kotlinx.coroutines.delay
 
@@ -143,26 +144,44 @@ fun ReelsScreen(
             }
         }
 
-        // Top overlay chrome
+        // Frosted Liquid Glass top pill overlay
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Reels",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onOpenCreateReel) {
-                Icon(
-                    imageVector = Icons.Outlined.CameraAlt,
-                    contentDescription = "Create reel",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp)
+            LiquidGlassSurface(
+                shape = CircleShape,
+                alpha = 0.56f,
+                shadowElevation = 6.dp,
+                darkStyle = true,
+                containerColor = Color(0xFF1A1410).copy(alpha = 0.52f)
+            ) {
+                Text(
+                    text = "Reels",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
                 )
+            }
+            Spacer(Modifier.weight(1f))
+            LiquidGlassSurface(
+                shape = CircleShape,
+                alpha = 0.56f,
+                shadowElevation = 6.dp,
+                darkStyle = true,
+                containerColor = Color(0xFF1A1410).copy(alpha = 0.52f),
+                modifier = Modifier.size(48.dp)
+            ) {
+                IconButton(onClick = onOpenCreateReel, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.Outlined.CameraAlt,
+                        contentDescription = "Create reel",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
             }
         }
     }
@@ -292,64 +311,74 @@ private fun ReelPageItem(
             modifier = Modifier.align(Alignment.Center)
         )
 
-        // Right-side engagement toolbar
-        Column(
+        // Right-side floating Liquid Glass action column
+        LiquidGlassSurface(
+            shape = CircleShape,
+            alpha = 0.48f,
+            shadowElevation = 8.dp,
+            darkStyle = true,
+            containerColor = Color(0xFF1A1410).copy(alpha = 0.46f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 8.dp, bottom = 26.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(end = 12.dp, bottom = 104.dp)
         ) {
-            ReelAction(
-                icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                tint = if (isLiked) HeartRed else Color.White,
-                label = formatCompactCount(post.likesCount.coerceAtLeast(if (isLiked) 1 else 0)),
-                onClick = onToggleLike
-            )
-            ReelAction(
-                icon = Icons.Outlined.ChatBubbleOutline,
-                tint = Color.White,
-                label = formatCompactCount(post.commentsCount),
-                onClick = onOpenComments
-            )
-            ReelAction(
-                icon = Icons.AutoMirrored.Outlined.Send,
-                tint = Color.White,
-                label = "Share",
-                onClick = onShare
-            )
-            ReelAction(
-                icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                tint = Color.White,
-                label = if (isSaved) "Saved" else "Save",
-                onClick = onToggleSave
-            )
-
-            // Spinning audio disc
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .rotate(if (paused) 0f else spin)
-                    .clip(CircleShape)
-                    .background(Color(0xFF1F1F23))
-                    .border(2.dp, Color.White.copy(alpha = 0.8f), CircleShape),
-                contentAlignment = Alignment.Center
+            Column(
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.MusicNote,
-                    contentDescription = "Audio track",
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
+                ReelAction(
+                    icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    tint = if (isLiked) FriendsBookColors.Accent else Color.White,
+                    label = formatCompactCount(post.likesCount.coerceAtLeast(if (isLiked) 1 else 0)),
+                    onClick = onToggleLike
                 )
+                ReelAction(
+                    icon = Icons.Outlined.ChatBubbleOutline,
+                    tint = Color.White,
+                    label = formatCompactCount(post.commentsCount),
+                    onClick = onOpenComments
+                )
+                ReelAction(
+                    icon = Icons.AutoMirrored.Outlined.Send,
+                    tint = Color.White,
+                    label = "Share",
+                    onClick = onShare
+                )
+                ReelAction(
+                    icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    tint = if (isSaved) FriendsBookColors.Accent else Color.White,
+                    label = if (isSaved) "Saved" else "Save",
+                    onClick = onToggleSave
+                )
+
+                Spacer(Modifier.height(2.dp))
+                // Spinning audio disc
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .rotate(if (paused) 0f else spin)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1F1B17))
+                        .border(2.dp, FriendsBookColors.Accent.copy(alpha = 0.85f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MusicNote,
+                        contentDescription = "Audio track",
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
 
-        // Bottom creator info
+        // Bottom creator info cleared above floating dock
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .fillMaxWidth(0.8f)
-                .padding(start = 16.dp, bottom = 24.dp),
+                .fillMaxWidth(0.76f)
+                .padding(start = 16.dp, bottom = 102.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
@@ -419,7 +448,7 @@ private fun ReelPageItem(
         // Hairline playback progress bar
         LinearProgressIndicator(
             progress = { progress },
-            color = Color.White,
+            color = FriendsBookColors.Accent,
             trackColor = Color.White.copy(alpha = 0.25f),
             modifier = Modifier
                 .fillMaxWidth()
