@@ -90,7 +90,7 @@ import com.example.ui.components.DoubleTapHeartOverlay
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassContainer
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
@@ -249,9 +249,10 @@ fun HomeScreen(
         }
 
         // Floating Liquid Glass top bar
-        LiquidGlassSurface(
+        LiquidGlassContainer(
             shape = CircleShape,
-            alpha = 0.86f,
+            lightAlpha = 0.86f,
+            darkAlpha = 0.86f,
             shadowElevation = 8.dp,
             modifier = Modifier
                 .fillMaxWidth()
@@ -351,13 +352,39 @@ fun HomeScreen(
         )
     }
 
-    // Full-screen Story Viewer
-    activeStory?.let { story ->
-        StoryViewerDialog(
-            story = story,
-            onDismiss = { activeStory = null },
-            onReact = { emoji -> viewModel.reactToStory(story, emoji) }
-        )
+    // Full-screen Liquid Glass Story Viewer
+    activeStory?.let { tapped ->
+        val viewerItems = remember(stories) {
+            stories.map { s ->
+                StoryItem(
+                    id = s.id,
+                    handle = s.authorUsername,
+                    timestamp = formatRelativeTime(s.createdAt),
+                    avatarModel = s.authorAvatarUrl,
+                    mediaModel = s.mediaKey,
+                    contentDescription = s.caption.ifBlank { "${s.authorUsername}'s story" }
+                )
+            }
+        }
+        val initialIdx = remember(stories, tapped.id) {
+            stories.indexOfFirst { it.id == tapped.id }.coerceAtLeast(0)
+        }
+        Dialog(
+            onDismissRequest = { activeStory = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        ) {
+            StoryViewerTabletScreen(
+                stories = viewerItems,
+                initialIndex = initialIdx,
+                onClose = { activeStory = null },
+                onReactHeart = { item ->
+                    stories.firstOrNull { it.id == item.id }?.let { viewModel.reactToStory(it, "❤️") }
+                },
+                onSendReply = { item, text ->
+                    stories.firstOrNull { it.id == item.id }?.let { viewModel.reactToStory(it, text) }
+                }
+            )
+        }
     }
 
     // Comments Bottom Sheet with Gemini AI suggested replies
@@ -496,9 +523,10 @@ private fun FeedPostCard(
         }
     }
 
-    LiquidGlassSurface(
+    LiquidGlassContainer(
         shape = RoundedCornerShape(24.dp),
-        alpha = 0.88f,
+        lightAlpha = 0.88f,
+        darkAlpha = 0.88f,
         shadowElevation = 6.dp,
         modifier = Modifier
             .fillMaxWidth()
@@ -779,164 +807,6 @@ private fun FeedPostCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        }
-    }
-}
-
-@Composable
-private fun StoryViewerDialog(
-    story: Story,
-    onDismiss: () -> Unit,
-    onReact: (String) -> Unit
-) {
-    var progress by remember { mutableStateOf(0f) }
-    LaunchedEffect(story.id) {
-        val steps = 60
-        for (i in 1..steps) {
-            delay(85L)
-            progress = i / steps.toFloat()
-        }
-        onDismiss()
-    }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-        ) {
-            if (story.mediaType == "photo" && story.mediaKey.isNotBlank()) {
-                MediaImage(
-                    mediaKeyOrUrl = story.mediaKey,
-                    contentDescription = story.caption,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFF1F1C2C), Color(0xFF928DAB))
-                            )
-                        )
-                )
-            }
-
-            // Scrim for top chrome
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(140.dp)
-                    .background(
-                        Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent))
-                    )
-            )
-
-            // Progress bar & header
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 20.dp)
-            ) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.3f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StoryAvatar(
-                        avatarUrl = story.authorAvatarUrl,
-                        username = story.authorUsername,
-                        size = 34.dp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = story.authorUsername,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = formatRelativeTime(story.createdAt),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.75f)
-                    )
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onDismiss) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Close story",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
-
-            // Center sticker & caption
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                if (story.stickerText.isNotBlank()) {
-                    Surface(
-                        color = Color.White.copy(alpha = 0.92f),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text(
-                            text = story.stickerText,
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = Color.Black,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                        )
-                    }
-                }
-                if (story.caption.isNotBlank()) {
-                    Text(
-                        text = story.caption,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = Color.White
-                    )
-                }
-            }
-
-            // Bottom reactions
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.7f)))
-                    )
-                    .padding(horizontal = 20.dp, vertical = 28.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                listOf("❤️", "🔥", "😍", "👏", "😂").forEach { emoji ->
-                    Surface(
-                        shape = CircleShape,
-                        color = Color.White.copy(alpha = 0.16f),
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clickable { onReact(emoji) }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(emoji, fontSize = 22.sp)
-                        }
-                    }
-                }
-            }
         }
     }
 }

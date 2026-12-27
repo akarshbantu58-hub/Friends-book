@@ -63,8 +63,6 @@ import com.example.data.BuiltInMedia
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.MediaImage
 import com.example.ui.components.PhotoFilters
-import com.example.ui.theme.ActionBlue
-import com.example.ui.theme.HeartRed
 import com.example.viewmodel.FriendsBookViewModel
 
 @Composable
@@ -210,7 +208,7 @@ fun CreateScreen(
             ) {
                 Text(
                     text = "Share",
-                    color = ActionBlue,
+                    color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -331,7 +329,7 @@ fun CreateScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .border(
                                     width = if (selected) 2.5.dp else 0.dp,
-                                    color = if (selected) ActionBlue else Color.Transparent,
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                                     shape = RoundedCornerShape(10.dp)
                                 )
                         ) {
@@ -367,13 +365,13 @@ fun CreateScreen(
                         val selected = selectedFilter == filter
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (selected) ActionBlue else MaterialTheme.colorScheme.surfaceVariant,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.clickable { selectedFilter = filter }
                         ) {
                             Text(
                                 text = filter,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onBackground,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onBackground,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
@@ -397,7 +395,7 @@ fun CreateScreen(
                         Icon(
                             imageVector = Icons.Outlined.AutoAwesome,
                             contentDescription = null,
-                            tint = ActionBlue,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
@@ -423,7 +421,7 @@ fun CreateScreen(
                             onClick = { viewModel.generateCaptionPackage(aiTopic.ifBlank { caption }, "Minimal & authentic") },
                             enabled = !aiBusy,
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ActionBlue),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             if (aiCaptionState is AiUiState.Loading) {
@@ -615,7 +613,7 @@ fun CreateScreen(
                                     Text(
                                         text = draft.mode.uppercase(),
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = ActionBlue
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = draft.caption.ifBlank { "Untitled draft" },
@@ -628,7 +626,7 @@ fun CreateScreen(
                                     Icon(
                                         Icons.Outlined.DeleteOutline,
                                         contentDescription = "Delete draft",
-                                        tint = HeartRed
+                                        tint = MaterialTheme.colorScheme.error
                                     )
                                 }
                             }

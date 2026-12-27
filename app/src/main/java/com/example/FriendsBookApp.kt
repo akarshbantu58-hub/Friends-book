@@ -80,9 +80,9 @@ import com.example.data.FriendsBookRepository
 import com.example.data.Post
 import com.example.data.ThemeMode
 import com.example.data.UiState
-import com.example.ui.components.LiquidGlassSurface
-import com.example.ui.components.SidebarNavItem
-import com.example.ui.components.TabletNavigationSidebar
+import com.example.ui.components.LiquidGlassContainer
+import com.example.ui.components.TabletLiquidGlassSidebar
+import com.example.ui.components.TabletNavDestination
 import com.example.ui.components.isDarkSurface
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommentsBottomSheet
@@ -418,32 +418,31 @@ private fun FriendsBookAuthenticatedShell(
                 val expandedSidebar = maxWidth >= 840.dp
                 val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
                 val activeUsername = (profileState as? UiState.Success)?.data?.username
-                val sidebarItems = remember {
-                    MainTab.entries.map { tab ->
-                        SidebarNavItem(
-                            id = tab.name,
-                            label = tab.label,
-                            selectedIcon = tab.selectedIcon,
-                            unselectedIcon = tab.unselectedIcon,
-                            testTag = tab.testTag
-                        )
-                    }
+                val activeDestination = when (currentTab) {
+                    MainTab.HOME -> TabletNavDestination.Home
+                    MainTab.EXPLORE -> TabletNavDestination.Search
+                    MainTab.CREATE -> TabletNavDestination.Create
+                    MainTab.REELS -> TabletNavDestination.Reels
+                    MainTab.PROFILE -> TabletNavDestination.Profile
                 }
 
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (useSidebar && overlay is OverlayRoute.None) {
-                        TabletNavigationSidebar(
-                            items = sidebarItems,
-                            selectedId = currentTab.name,
+                        TabletLiquidGlassSidebar(
+                            selected = activeDestination,
                             expanded = expandedSidebar,
                             darkStyle = isReelsDarkMode,
                             footerLabel = activeUsername?.let { "@$it" } ?: "Friends Account",
                             footerSublabel = "Settings & privacy",
                             onFooterClick = { overlay = OverlayRoute.Settings("menu") },
-                            onSelect = { id ->
-                                val tab = MainTab.valueOf(id)
-                                if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
-                                else currentTab = tab
+                            onSelect = { dest ->
+                                when (dest) {
+                                    TabletNavDestination.Home -> currentTab = MainTab.HOME
+                                    TabletNavDestination.Search -> currentTab = MainTab.EXPLORE
+                                    TabletNavDestination.Create -> overlay = OverlayRoute.Create("post")
+                                    TabletNavDestination.Reels -> currentTab = MainTab.REELS
+                                    TabletNavDestination.Profile -> currentTab = MainTab.PROFILE
+                                }
                             }
                         )
                     }
@@ -586,18 +585,13 @@ private fun FriendsBookBottomBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        LiquidGlassSurface(
+        LiquidGlassContainer(
             shape = CircleShape,
-            alpha = if (darkStyle) 0.72f else 0.88f,
+            lightAlpha = if (darkStyle) 0.72f else 0.88f,
+            darkAlpha = if (darkStyle) 0.76f else 0.88f,
             shadowElevation = 12.dp,
-            darkStyle = isDark,
-            containerColor = if (darkStyle) {
-                Color(0xFF1A1410).copy(alpha = 0.76f)
-            } else if (isDark) {
-                FriendsBookColors.DarkSurfaceContainerLow.copy(alpha = 0.88f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
-            },
+            forceDark = darkStyle,
+            darkBaseColor = if (darkStyle) Color(0xFF1A1410) else FriendsBookColors.DarkSurfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(

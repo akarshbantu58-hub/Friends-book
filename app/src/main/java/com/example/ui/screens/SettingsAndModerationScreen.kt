@@ -1,9 +1,15 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -11,30 +17,31 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,26 +57,37 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.ThemeMode
 import com.example.data.UiState
 import com.example.data.signOutFromFriendsBook
+import com.example.ui.components.AdaptiveDiagonalBackground
 import com.example.ui.components.DeveloperCreditBadge
-import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassContainer
+import com.example.ui.components.StoryAvatar
+import com.example.ui.components.rememberBlurEnabled
 import com.example.ui.theme.FriendsBookColors
+import com.example.ui.theme.FriendsBookMotion
+import com.example.ui.theme.FriendsBookRadius
+import com.example.ui.theme.FriendsBookSpacing
+import com.example.ui.theme.LocalFriendsBook
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.FriendsBookViewModel
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
@@ -80,6 +98,10 @@ fun SettingsScreen(
     onSignedOut: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val fb = LocalFriendsBook.current
+    val hazeState = remember { HazeState() }
+    val blurActive = rememberBlurEnabled()
 
     val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
     val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
@@ -87,15 +109,15 @@ fun SettingsScreen(
     val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
     val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val publicPostsState by viewModel.publicPosts.collectAsStateWithLifecycle()
-
-    val profile = (profileState as? UiState.Success)?.data
-    val publicPosts = (publicPostsState as? UiState.Success)?.data ?: emptyList()
     val accountEmail by viewModel.accountEmail.collectAsStateWithLifecycle()
     val isEmailVerified by viewModel.isEmailVerified.collectAsStateWithLifecycle()
     val isVerifiedAdmin by viewModel.isVerifiedAdminState.collectAsStateWithLifecycle()
     val verificationNotice by viewModel.verificationNotice.collectAsStateWithLifecycle()
     val verificationError by viewModel.verificationError.collectAsStateWithLifecycle()
     val isVerificationBusy by viewModel.isVerificationBusy.collectAsStateWithLifecycle()
+
+    val profile = (profileState as? UiState.Success)?.data
+    val publicPosts = (publicPostsState as? UiState.Success)?.data ?: emptyList()
 
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     var showReportDialog by remember { mutableStateOf(false) }
@@ -109,478 +131,348 @@ fun SettingsScreen(
         if (section != "menu" && initialSection == "menu") section = "menu" else onBack()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        Row(
+    AdaptiveDiagonalBackground {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .hazeSource(state = hazeState)
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .padding(horizontal = FriendsBookSpacing.GutterLg, vertical = FriendsBookSpacing.GutterMd),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconButton(
-                onClick = {
-                    if (section != "menu" && initialSection == "menu") section = "menu" else onBack()
-                }
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 672.dp)
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterLg)
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text(
-                text = when (section) {
-                    "edit_profile" -> "Edit profile"
-                    "privacy" -> "Privacy & safety"
-                    "admin" -> "Admin dashboard"
-                    else -> "Settings & activity"
-                },
-                style = MaterialTheme.typography.titleLarge
-            )
-        }
-        HairlineDivider()
-
-        when (section) {
-            "edit_profile" -> {
-                var username by remember(profile) { mutableStateOf(profile?.username ?: "") }
-                var displayName by remember(profile) { mutableStateOf(profile?.displayName ?: "") }
-                var bio by remember(profile) { mutableStateOf(profile?.bio ?: "") }
-                var website by remember(profile) { mutableStateOf(profile?.website ?: "") }
-                var isPrivate by remember(profile) { mutableStateOf(profile?.privateAccount ?: false) }
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                // Contextual Liquid Glass Pill Header
+                LiquidGlassContainer(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = CircleShape,
+                    hazeState = hazeState,
+                    blurRadius = 24.dp,
+                    lightAlpha = 0.75f,
+                    darkAlpha = 0.75f,
+                    lightBorderAlpha = 0.50f,
+                    darkBorderAlpha = 0.40f,
+                    shadowElevation = 6.dp
                 ) {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text("Username") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = displayName,
-                        onValueChange = { displayName = it },
-                        label = { Text("Display name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = bio,
-                        onValueChange = { bio = it },
-                        label = { Text("Bio (max 160 chars)") },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = website,
-                        onValueChange = { website = it },
-                        label = { Text("Website") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Private account", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            viewModel.updateProfile(username, displayName, bio, website, isPrivate) {
-                                if (initialSection == "edit_profile") onBack() else section = "menu"
-                            }
-                        },
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .padding(
+                                horizontal = FriendsBookSpacing.GutterMd,
+                                vertical = FriendsBookSpacing.GutterSm
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Save changes")
-                    }
-                }
-            }
-
-            "privacy" -> {
-                var hiddenWordInput by remember { mutableStateOf("") }
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    item {
-                        Text("Comment controls", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("everyone", "following", "off").forEach { opt ->
-                                val selected = privateSettings.commentControl == opt
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            viewModel.updatePrivateSettings(mapOf("commentControl" to opt))
-                                        }
-                                ) {
-                                    Text(
-                                        opt.replaceFirstChar { it.uppercase() },
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Text("Message permissions", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("everyone", "following", "off").forEach { opt ->
-                                val selected = privateSettings.messagePermission == opt
-                                Surface(
-                                    shape = CircleShape,
-                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable {
-                                            viewModel.updatePrivateSettings(mapOf("messagePermission" to opt))
-                                        }
-                                ) {
-                                    Text(
-                                        opt.replaceFirstChar { it.uppercase() },
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Text("Notification preferences", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(4.dp))
-                        ToggleRow("Likes", privateSettings.pushLikes) {
-                            viewModel.updatePrivateSettings(mapOf("pushLikes" to it))
-                        }
-                        ToggleRow("Comments & replies", privateSettings.pushComments) {
-                            viewModel.updatePrivateSettings(mapOf("pushComments" to it))
-                        }
-                        ToggleRow("Follows & requests", privateSettings.pushFollows) {
-                            viewModel.updatePrivateSettings(mapOf("pushFollows" to it))
-                        }
-                        ToggleRow("Direct messages", privateSettings.pushMessages) {
-                            viewModel.updatePrivateSettings(mapOf("pushMessages" to it))
-                        }
-                    }
-
-                    item {
-                        Text("Hidden words", style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(6.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = hiddenWordInput,
-                                onValueChange = { hiddenWordInput = it },
-                                placeholder = { Text("Add word to filter") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                enabled = hiddenWordInput.isNotBlank(),
-                                onClick = {
-                                    val next = (privateSettings.hiddenWords + hiddenWordInput.trim().lowercase()).distinct()
-                                    viewModel.updatePrivateSettings(mapOf("hiddenWords" to next))
-                                    hiddenWordInput = ""
-                                }
-                            ) {
-                                Text("Add", color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                        if (privateSettings.hiddenWords.isNotEmpty()) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                "Filtered: ${privateSettings.hiddenWords.joinToString(", ")}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            "admin" -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AdminStatCard("Users", publicProfiles.size.toString(), Modifier.weight(1f))
-                            AdminStatCard("Posts", publicPosts.size.toString(), Modifier.weight(1f))
-                            AdminStatCard("Reports", adminReports.count { it.status == "pending" }.toString(), Modifier.weight(1f))
-                        }
-                    }
-                    item {
-                        Text("Moderation Reports", style = MaterialTheme.typography.titleMedium)
-                    }
-                    if (adminReports.isEmpty()) {
-                        item {
+                            val backBg = if (fb.isDark) {
+                                FriendsBookColors.DarkSurfaceContainerHighest.copy(alpha = 0.80f)
+                            } else {
+                                FriendsBookColors.LightSurfaceContainerLow.copy(alpha = 0.80f)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(backBg)
+                                    .border(1.dp, colors.outlineVariant.copy(alpha = 0.40f), CircleShape)
+                                    .clickable(role = Role.Button) {
+                                        if (section != "menu" && initialSection == "menu") section = "menu" else onBack()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
-                                "No reports queued right now.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = when (section) {
+                                    "edit_profile" -> "Edit Profile"
+                                    "privacy" -> "Privacy & Safety"
+                                    "admin" -> "Admin Dashboard"
+                                    else -> "Settings"
+                                },
+                                style = fb.text.headlineMd,
+                                color = colors.onSurface
                             )
                         }
-                    } else {
-                        items(adminReports, key = { it.id }) { report ->
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "${report.targetType.uppercase()} • ${report.reason}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = report.status.uppercase(),
-                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                            color = if (report.status == "resolved") SuccessGreen else MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                    if (report.details.isNotBlank()) {
-                                        Text(report.details, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    if (report.status != "resolved") {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            TextButton(onClick = { viewModel.updateReportStatus(report.id, "reviewed") }) {
-                                                Text("Mark reviewed")
-                                            }
-                                            TextButton(onClick = { viewModel.updateReportStatus(report.id, "resolved") }) {
-                                                Text("Resolve", color = SuccessGreen)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            style = fb.text.monoSm,
+                            color = colors.onSurfaceVariant,
+                            modifier = Modifier.padding(end = FriendsBookSpacing.GutterSm)
+                        )
                     }
                 }
-            }
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(24.dp),
-                            alpha = 0.88f,
-                            shadowElevation = 6.dp,
-                            modifier = Modifier.fillMaxWidth()
+                when (section) {
+                    "edit_profile" -> {
+                        var username by remember(profile) { mutableStateOf(profile?.username ?: "") }
+                        var displayName by remember(profile) { mutableStateOf(profile?.displayName ?: "") }
+                        var bio by remember(profile) { mutableStateOf(profile?.bio ?: "") }
+                        var website by remember(profile) { mutableStateOf(profile?.website ?: "") }
+                        var isPrivate by remember(profile) { mutableStateOf(profile?.privateAccount ?: false) }
+
+                        LiquidGlassContainer(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = FriendsBookRadius.Lg,
+                            hazeState = hazeState,
+                            blurRadius = 24.dp
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(FriendsBookSpacing.GutterLg),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isEmailVerified) Icons.Outlined.MarkEmailRead else Icons.Outlined.MarkEmailUnread,
-                                        contentDescription = if (isEmailVerified) "Verified email" else "Unverified email",
-                                        tint = if (isEmailVerified) SuccessGreen else WarningAmber,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = "Friends Account",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = if (isEmailVerified) "Verified" else "Unverified",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = if (isEmailVerified) SuccessGreen else WarningAmber
-                                    )
-                                }
-                                Text(
-                                    text = buildString {
-                                        if (accountEmail.isNotBlank()) append(accountEmail)
-                                        profile?.username?.takeIf { it.isNotBlank() }?.let { handle ->
-                                            if (isNotEmpty()) append(" • ")
-                                            append("@$handle")
-                                        }
-                                    }.ifBlank { "Signed in" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                OutlinedTextField(
+                                    value = username,
+                                    onValueChange = { username = it },
+                                    label = { Text("Username") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                val activeBannerText = when {
-                                    !verificationError.isNullOrBlank() -> verificationError
-                                    !verificationNotice.isNullOrBlank() -> verificationNotice
-                                    !isEmailVerified -> "Check your Inbox and Spam/Junk folder for the verification link, then tap I verified."
-                                    else -> null
-                                }
-                                if (!activeBannerText.isNullOrBlank()) {
-                                    val isError = !verificationError.isNullOrBlank()
-                                    val containerColor = when {
-                                        isError -> MaterialTheme.colorScheme.errorContainer
-                                        isEmailVerified -> SuccessGreen.copy(alpha = 0.14f)
-                                        else -> WarningAmber.copy(alpha = 0.14f)
-                                    }
-                                    val textColor = when {
-                                        isError -> MaterialTheme.colorScheme.onErrorContainer
-                                        isEmailVerified -> SuccessGreen
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = containerColor,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_verification_message")
-                                    ) {
-                                        Text(
-                                            text = activeBannerText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = textColor,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                                        )
-                                    }
-                                }
-                                if (!isEmailVerified) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            enabled = !isVerificationBusy,
-                                            onClick = { viewModel.resendVerificationEmail() },
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .testTag("settings_resend_verification_button")
-                                        ) {
-                                            if (isVerificationBusy) {
-                                                CircularProgressIndicator(
-                                                    strokeWidth = 2.dp,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                                Spacer(Modifier.width(8.dp))
-                                            }
-                                            Text("Resend email", maxLines = 1)
-                                        }
-                                        OutlinedButton(
-                                            enabled = !isVerificationBusy,
-                                            onClick = { viewModel.refreshVerificationStatus() },
-                                            shape = CircleShape,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .testTag("settings_refresh_verification_button")
-                                        ) {
-                                            Text("I verified", maxLines = 1)
-                                        }
-                                    }
-                                }
-                                TextButton(
-                                    onClick = { viewModel.sendPasswordResetForCurrentUser() },
-                                    modifier = Modifier.testTag("settings_password_reset_button")
-                                ) {
-                                    Text("Send password reset email", color = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(24.dp),
-                            alpha = 0.88f,
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                SettingsRow(Icons.Outlined.PersonOutline, "Edit profile") { section = "edit_profile" }
-                                SettingsRow(Icons.Outlined.Lock, "Privacy, comments & hidden words") { section = "privacy" }
-                                SettingsRow(Icons.Outlined.Notifications, "Notification preferences") { section = "privacy" }
-                                SettingsRow(Icons.Outlined.Flag, "Report a problem or abuse") { showReportDialog = true }
-                                if (isVerifiedAdmin) {
-                                    SettingsRow(Icons.Outlined.AdminPanelSettings, "Admin Dashboard") { section = "admin" }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(24.dp),
-                            alpha = 0.88f,
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
+                                OutlinedTextField(
+                                    value = displayName,
+                                    onValueChange = { displayName = it },
+                                    label = { Text("Display name") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = bio,
+                                    onValueChange = { bio = it },
+                                    label = { Text("Bio (max 160 chars)") },
+                                    maxLines = 3,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = website,
+                                    onValueChange = { website = it },
+                                    label = { Text("Website") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Outlined.DarkMode, contentDescription = null, modifier = Modifier.size(22.dp))
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Dark Liquid Glass Mode", style = MaterialTheme.typography.bodyLarge)
-                                        Text(
-                                            "Accent Theme · Champagne Amber",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = FriendsBookColors.BrandAmber
-                                        )
+                                    Text("Private account", modifier = Modifier.weight(1f), style = fb.text.bodyMd)
+                                    Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
+                                }
+                                Button(
+                                    onClick = {
+                                        viewModel.updateProfile(username, displayName, bio, website, isPrivate) {
+                                            if (initialSection == "edit_profile") onBack() else section = "menu"
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.primary,
+                                        contentColor = colors.onPrimary
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                ) {
+                                    Text("Save changes", style = fb.text.labelLg)
+                                }
+                            }
+                        }
+                    }
+
+                    "privacy" -> {
+                        var hiddenWordInput by remember { mutableStateOf("") }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            item {
+                                LiquidGlassContainer(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = FriendsBookRadius.Lg,
+                                    hazeState = hazeState
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(FriendsBookSpacing.GutterLg),
+                                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    ) {
+                                        Text("Comment controls", style = fb.text.titleMd)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf("everyone", "following", "off").forEach { opt ->
+                                                val selected = privateSettings.commentControl == opt
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) colors.primary else colors.surfaceContainerHigh,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            viewModel.updatePrivateSettings(mapOf("commentControl" to opt))
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        opt.replaceFirstChar { it.uppercase() },
+                                                        color = if (selected) colors.onPrimary else colors.onSurface,
+                                                        style = fb.text.labelSm,
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text("Message permissions", style = fb.text.titleMd)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf("everyone", "following", "off").forEach { opt ->
+                                                val selected = privateSettings.messagePermission == opt
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) colors.primary else colors.surfaceContainerHigh,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            viewModel.updatePrivateSettings(mapOf("messagePermission" to opt))
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        opt.replaceFirstChar { it.uppercase() },
+                                                        color = if (selected) colors.onPrimary else colors.onSurface,
+                                                        style = fb.text.labelSm,
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text("Notification preferences", style = fb.text.titleMd)
+                                        ToggleRow("Likes", privateSettings.pushLikes) {
+                                            viewModel.updatePrivateSettings(mapOf("pushLikes" to it))
+                                        }
+                                        ToggleRow("Comments & replies", privateSettings.pushComments) {
+                                            viewModel.updatePrivateSettings(mapOf("pushComments" to it))
+                                        }
+                                        ToggleRow("Follows & requests", privateSettings.pushFollows) {
+                                            viewModel.updatePrivateSettings(mapOf("pushFollows" to it))
+                                        }
+                                        ToggleRow("Direct messages", privateSettings.pushMessages) {
+                                            viewModel.updatePrivateSettings(mapOf("pushMessages" to it))
+                                        }
+
+                                        Text("Hidden words", style = fb.text.titleMd)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = hiddenWordInput,
+                                                onValueChange = { hiddenWordInput = it },
+                                                placeholder = { Text("Add word to filter") },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(
+                                                enabled = hiddenWordInput.isNotBlank(),
+                                                onClick = {
+                                                    val next = (privateSettings.hiddenWords + hiddenWordInput.trim().lowercase()).distinct()
+                                                    viewModel.updatePrivateSettings(mapOf("hiddenWords" to next))
+                                                    hiddenWordInput = ""
+                                                }
+                                            ) {
+                                                Text("Add", color = colors.primary)
+                                            }
+                                        }
+                                        if (privateSettings.hiddenWords.isNotEmpty()) {
+                                            Text(
+                                                "Filtered: ${privateSettings.hiddenWords.joinToString(", ")}",
+                                                style = fb.text.bodySm,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    "admin" -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            item {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    ThemeMode.entries.forEach { mode ->
-                                        val selected = themeMode == mode
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp)
-                                                .clip(CircleShape)
-                                                .clickable { viewModel.setThemeMode(mode) }
+                                    AdminStatCard("Users", publicProfiles.size.toString(), Modifier.weight(1f))
+                                    AdminStatCard("Posts", publicPosts.size.toString(), Modifier.weight(1f))
+                                    AdminStatCard("Reports", adminReports.count { it.status == "pending" }.toString(), Modifier.weight(1f))
+                                }
+                            }
+                            item {
+                                Text("Moderation Reports", style = fb.text.titleMd)
+                            }
+                            if (adminReports.isEmpty()) {
+                                item {
+                                    Text(
+                                        "No reports queued right now.",
+                                        style = fb.text.bodyMd,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            } else {
+                                items(adminReports, key = { it.id }) { report ->
+                                    LiquidGlassContainer(
+                                        shape = FriendsBookRadius.Md,
+                                        hazeState = hazeState,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(14.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
-                                                    text = mode.label,
-                                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                                    style = MaterialTheme.typography.labelMedium
+                                                    text = "${report.targetType.uppercase()} • ${report.reason}",
+                                                    style = fb.text.titleMd,
+                                                    modifier = Modifier.weight(1f)
                                                 )
+                                                Text(
+                                                    text = report.status.uppercase(),
+                                                    style = fb.text.labelSm,
+                                                    color = if (report.status == "resolved") SuccessGreen else colors.error
+                                                )
+                                            }
+                                            if (report.details.isNotBlank()) {
+                                                Text(report.details, style = fb.text.bodySm)
+                                            }
+                                            if (report.status != "resolved") {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    TextButton(onClick = { viewModel.updateReportStatus(report.id, "reviewed") }) {
+                                                        Text("Mark reviewed")
+                                                    }
+                                                    TextButton(onClick = { viewModel.updateReportStatus(report.id, "resolved") }) {
+                                                        Text("Resolve", color = SuccessGreen)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -589,79 +481,369 @@ fun SettingsScreen(
                         }
                     }
 
-                    item {
-                        LiquidGlassSurface(
-                            shape = RoundedCornerShape(24.dp),
-                            alpha = 0.88f,
-                            shadowElevation = 4.dp,
-                            modifier = Modifier.fillMaxWidth()
+                    else -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterLg)
                         ) {
-                            Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                                Row(
+                            // Account Identity + Verification Card
+                            LiquidGlassContainer(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = FriendsBookRadius.Lg,
+                                hazeState = hazeState,
+                                blurRadius = 24.dp,
+                                lightAlpha = 0.80f,
+                                darkAlpha = 0.75f,
+                                lightBorderAlpha = 0.45f,
+                                darkBorderAlpha = 0.35f,
+                                shadowElevation = 2.dp
+                            ) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .padding(FriendsBookSpacing.GutterLg),
+                                    verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            StoryAvatar(
+                                                avatarUrl = profile?.avatarUrl.orEmpty(),
+                                                username = profile?.username ?: "FB",
+                                                size = 52.dp,
+                                                modifier = Modifier.border(2.dp, FriendsBookColors.Accent, CircleShape)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = profile?.displayName ?: "FriendsBook Member",
+                                                    style = fb.text.titleMd,
+                                                    color = colors.onSurface
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isEmailVerified) Icons.Outlined.MarkEmailRead else Icons.Outlined.MarkEmailUnread,
+                                                        contentDescription = if (isEmailVerified) "Verified email" else "Unverified email",
+                                                        tint = if (isEmailVerified) SuccessGreen else WarningAmber,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = buildString {
+                                                            if (accountEmail.isNotBlank()) append(accountEmail)
+                                                            if (isNotEmpty()) append(" · ")
+                                                            append(if (isEmailVerified) "Verified" else "Unverified")
+                                                        },
+                                                        style = fb.text.bodySm,
+                                                        color = colors.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(role = Role.Button) { section = "edit_profile" },
+                                            shape = CircleShape,
+                                            color = if (fb.isDark) colors.surfaceContainerHighest else colors.surfaceContainerLow,
+                                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.40f))
+                                        ) {
+                                            Text(
+                                                text = "Manage",
+                                                style = fb.text.labelLg,
+                                                color = colors.onSurface,
+                                                modifier = Modifier.padding(
+                                                    horizontal = FriendsBookSpacing.GutterLg,
+                                                    vertical = FriendsBookSpacing.GutterSm
+                                                )
+                                            )
+                                        }
+                                    }
+
+                                    val activeBannerText = when {
+                                        !verificationError.isNullOrBlank() -> verificationError
+                                        !verificationNotice.isNullOrBlank() -> verificationNotice
+                                        !isEmailVerified -> "Check your Inbox and Spam/Junk folder for the verification link, then tap I verified."
+                                        else -> null
+                                    }
+                                    if (!activeBannerText.isNullOrBlank()) {
+                                        val isError = !verificationError.isNullOrBlank()
+                                        val containerColor = when {
+                                            isError -> colors.errorContainer
+                                            isEmailVerified -> SuccessGreen.copy(alpha = 0.14f)
+                                            else -> WarningAmber.copy(alpha = 0.14f)
+                                        }
+                                        val textColor = when {
+                                            isError -> colors.onErrorContainer
+                                            isEmailVerified -> SuccessGreen
+                                            else -> colors.onSurface
+                                        }
+                                        Surface(
+                                            shape = FriendsBookRadius.Default,
+                                            color = containerColor,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("settings_verification_message")
+                                        ) {
+                                            Text(
+                                                text = activeBannerText,
+                                                style = fb.text.bodySm,
+                                                color = textColor,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (!isEmailVerified) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                enabled = !isVerificationBusy,
+                                                onClick = { viewModel.resendVerificationEmail() },
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("settings_resend_verification_button")
+                                            ) {
+                                                if (isVerificationBusy) {
+                                                    CircularProgressIndicator(
+                                                        strokeWidth = 2.dp,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(8.dp))
+                                                }
+                                                Text("Resend email", maxLines = 1)
+                                            }
+                                            OutlinedButton(
+                                                enabled = !isVerificationBusy,
+                                                onClick = { viewModel.refreshVerificationStatus() },
+                                                shape = CircleShape,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("settings_refresh_verification_button")
+                                            ) {
+                                                Text("I verified", maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = { viewModel.sendPasswordResetForCurrentUser() },
+                                        modifier = Modifier.testTag("settings_password_reset_button")
+                                    ) {
+                                        Text("Send password reset email", color = colors.primary)
+                                    }
+                                }
+                            }
+
+                            // Appearance & Liquid Glass Card
+                            LiquidGlassContainer(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = FriendsBookRadius.Lg,
+                                hazeState = hazeState,
+                                blurRadius = 24.dp,
+                                lightAlpha = 0.80f,
+                                darkAlpha = 0.75f,
+                                lightBorderAlpha = 0.45f,
+                                darkBorderAlpha = 0.35f,
+                                shadowElevation = 2.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(FriendsBookSpacing.GutterLg),
+                                    verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                ) {
+                                    Text(
+                                        text = "Appearance & Liquid Glass",
+                                        style = fb.text.titleMd,
+                                        color = colors.onSurface
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = FriendsBookSpacing.GutterXs),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Dark Mode",
+                                                style = fb.text.labelLg,
+                                                color = colors.onSurface
+                                            )
+                                            Text(
+                                                text = "Switch between warm ivory and obsidian glass",
+                                                style = fb.text.bodySm,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
+                                        LiquidGlassThemeSwitch(
+                                            checked = themeMode == ThemeMode.DARK || (themeMode == ThemeMode.SYSTEM && fb.isDark),
+                                            onCheckedChange = { dark ->
+                                                viewModel.setThemeMode(if (dark) ThemeMode.DARK else ThemeMode.LIGHT)
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider(
+                                        thickness = 1.dp,
+                                        color = colors.outlineVariant.copy(alpha = 0.30f)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = FriendsBookSpacing.GutterXs),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Blur & Glass Effects",
+                                                style = fb.text.labelLg,
+                                                color = colors.onSurface
+                                            )
+                                            Text(
+                                                text = "Auto-fallback enabled for 4 GB RAM devices",
+                                                style = fb.text.bodySm,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .background(
+                                                    colors.primary.copy(alpha = if (fb.isDark) 0.15f else 0.12f)
+                                                )
+                                                .padding(
+                                                    horizontal = FriendsBookSpacing.GutterMd,
+                                                    vertical = FriendsBookSpacing.GutterXs
+                                                )
+                                        ) {
+                                            Text(
+                                                text = if (blurActive) "Active" else "Fallback",
+                                                style = fb.text.labelSm,
+                                                color = colors.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Privacy & Notifications Card
+                            LiquidGlassContainer(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = FriendsBookRadius.Lg,
+                                hazeState = hazeState,
+                                blurRadius = 24.dp,
+                                lightAlpha = 0.80f,
+                                darkAlpha = 0.75f,
+                                lightBorderAlpha = 0.45f,
+                                darkBorderAlpha = 0.35f,
+                                shadowElevation = 2.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(FriendsBookSpacing.GutterLg),
+                                    verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                ) {
+                                    Text(
+                                        text = "Privacy & Notifications",
+                                        style = fb.text.titleMd,
+                                        color = colors.onSurface
+                                    )
+                                    SettingsNavigationRow("Push Notifications") { section = "privacy" }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Private Account & Story Controls") { section = "privacy" }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Report a problem or abuse") { showReportDialog = true }
+                                    if (isVerifiedAdmin) {
+                                        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                        SettingsNavigationRow("Admin Dashboard") { section = "admin" }
+                                    }
+                                }
+                            }
+
+                            // Destructive Sign Out Pill + Delete Friends Account
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)
+                            ) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) {
                                             signOutFromFriendsBook(
                                                 scope = scope,
                                                 onSignOutComplete = onSignedOut,
                                                 inFlightGuard = signOutInFlight
                                             )
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
                                         .testTag("settings_logout_button"),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    shape = CircleShape,
+                                    color = colors.errorContainer,
+                                    shadowElevation = 2.dp
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(
-                                        text = "Log out",
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
-                                    )
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Sign Out",
+                                            style = fb.text.labelLg,
+                                            color = colors.onErrorContainer
+                                        )
+                                    }
                                 }
-                                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .height(48.dp)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button) {
                                             deletePassword = ""
                                             deleteError = null
                                             showDeleteDialog = true
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
                                         .testTag("settings_delete_account_button"),
+                                    horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.DeleteOutline,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(22.dp)
+                                        tint = colors.error,
+                                        modifier = Modifier.size(18.dp)
                                     )
-                                    Spacer(Modifier.width(12.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = "Delete Friends Account",
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodyLarge
+                                        style = fb.text.labelLg,
+                                        color = colors.error
                                     )
                                 }
                             }
-                        }
-                    }
 
-                    item {
-                        androidx.compose.foundation.layout.Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            DeveloperCreditBadge()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp, bottom = 20.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                DeveloperCreditBadge(hazeState = hazeState)
+                            }
                         }
                     }
                 }
@@ -688,7 +870,7 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "This permanently removes your Friends Account, reserved username, and private settings. Enter your password to confirm.",
-                        style = MaterialTheme.typography.bodySmall
+                        style = fb.text.bodySm
                     )
                     OutlinedTextField(
                         value = deletePassword,
@@ -708,8 +890,8 @@ fun SettingsScreen(
                     if (!deleteError.isNullOrBlank()) {
                         Text(
                             text = deleteError.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            style = fb.text.bodySm,
+                            color = colors.error
                         )
                     }
                 }
@@ -719,8 +901,8 @@ fun SettingsScreen(
                     enabled = !deleteInProgress,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
+                        containerColor = colors.error,
+                        contentColor = colors.onError
                     ),
                     onClick = {
                         deleteError = null
@@ -764,50 +946,102 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun SettingsRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
+private fun LiquidGlassThemeSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) FriendsBookColors.DarkPrimary else FriendsBookColors.LightSurfaceContainerHighest,
+        animationSpec = tween(FriendsBookMotion.StateChangeMs, easing = FriendsBookMotion.StateChangeEasing),
+        label = "switchTrack"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) FriendsBookColors.DarkOnPrimary else FriendsBookColors.LightSurfaceContainerLowest,
+        animationSpec = tween(FriendsBookMotion.StateChangeMs, easing = FriendsBookMotion.StateChangeEasing),
+        label = "switchThumb"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
+        animationSpec = tween(FriendsBookMotion.StateChangeMs, easing = FriendsBookMotion.StateChangeEasing),
+        label = "switchOffset"
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 48.dp, height = 28.dp)
+            .clip(CircleShape)
+            .background(trackColor)
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(4.dp)
+            .semantics { contentDescription = "Toggle dark mode" }
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(20.dp)
+                .shadow(2.dp, CircleShape)
+                .clip(CircleShape)
+                .background(thumbColor)
+        )
+    }
+}
+
+@Composable
+private fun SettingsNavigationRow(
+    title: String,
     onClick: () -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val fb = LocalFriendsBook.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = title,
+            style = fb.text.bodyMd,
+            color = colors.onSurface
+        )
+        Icon(
+            imageVector = Icons.Outlined.ChevronRight,
+            contentDescription = null,
+            tint = colors.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val fb = LocalFriendsBook.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(label, style = fb.text.bodyMd, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
 @Composable
 private fun AdminStatCard(label: String, value: String, modifier: Modifier = Modifier) {
+    val fb = LocalFriendsBook.current
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         modifier = modifier
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, style = MaterialTheme.typography.headlineSmall)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = fb.text.headlineMd)
+            Text(label, style = fb.text.labelSm, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

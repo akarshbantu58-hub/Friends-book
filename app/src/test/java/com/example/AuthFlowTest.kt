@@ -13,6 +13,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.authErrorMessageForCode
 import com.example.data.createFriendsAccount
 import com.example.data.deleteFriendsAccount
+import com.example.data.normalizeFriendsEmail
 import com.example.data.normalizeFriendsUsername
 import com.example.data.reloadFriendsAccount
 import com.example.data.resendFriendsVerificationEmail
@@ -83,7 +84,9 @@ class AuthFlowTest {
     @Test
     fun pureValidators_enforceEmailUsernameAndPasswordRules() {
         assertEquals("alice.photo", normalizeFriendsUsername(" @Alice.Photo "))
+        assertEquals("alice@example.com", normalizeFriendsEmail(" \u200Balice@example.com\uFEFF "))
         assertNull(validateFriendsEmail("alice@example.com"))
+        assertNull(validateFriendsEmail("\u00A0alice@example.com\u200B"))
         assertNotNull(validateFriendsEmail("not-an-email"))
         assertNotNull(validateFriendsEmail("   "))
 
@@ -234,6 +237,10 @@ class AuthFlowTest {
         assertTrue(authErrorMessageForCode("ERROR_QUOTA_EXCEEDED").contains("quota", ignoreCase = true))
         assertTrue(authErrorMessageForCode("ERROR_CAPTCHA_CHECK_FAILED").contains("App Check", ignoreCase = true))
         assertTrue(authErrorMessageForCode("ERROR_APP_NOT_AUTHORIZED").contains("SHA", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_CONFIGURATION_NOT_FOUND").contains("Email/Password", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("ERROR_INVALID_LOGIN_CREDENTIALS").contains("ERROR_INVALID_LOGIN_CREDENTIALS"))
+        assertTrue(authErrorMessageForCode("ERROR_INVALID_LOGIN_CREDENTIALS").contains("Forgot password", ignoreCase = true))
+        assertTrue(authErrorMessageForCode("API_KEY_ANDROID_APP_BLOCKED").contains("API key", ignoreCase = true))
         assertTrue(authErrorMessageForCode(null, "Firebase App Check token is invalid").contains("App Check", ignoreCase = true))
     }
 

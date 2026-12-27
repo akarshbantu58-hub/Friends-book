@@ -37,8 +37,11 @@ data class FriendsAccountRegistrationResult(
 internal fun normalizeFriendsUsername(raw: String): String =
     raw.trim().removePrefix("@").lowercase(Locale.ROOT)
 
+internal fun normalizeFriendsEmail(raw: String): String =
+    raw.replace(Regex("[\\u200B-\\u200D\\uFEFF\\u00A0]"), "").trim()
+
 internal fun validateFriendsEmail(email: String): String? {
-    val clean = email.trim()
+    val clean = normalizeFriendsEmail(email)
     return when {
         clean.isBlank() -> "Enter your email address."
         clean.length > 254 || !EMAIL_REGEX.matches(clean) -> "Enter a valid email address."
@@ -72,7 +75,7 @@ internal fun extractAuthErrorCode(error: Throwable): String? =
 
 internal fun authErrorMessageForCode(code: String?, fallback: String? = null): String {
     val normalizedFallback = fallback?.trim().orEmpty()
-    return when (code) {
+    val base = when (code) {
         "ERROR_EMAIL_ALREADY_IN_USE" -> "An account already exists with this email. Try logging in instead."
         "ERROR_INVALID_EMAIL" -> "Enter a valid email address."
         "ERROR_MISSING_EMAIL" -> "This account is missing an email address."
@@ -81,16 +84,22 @@ internal fun authErrorMessageForCode(code: String?, fallback: String? = null): S
         "ERROR_INVALID_SENDER" ->
             "Email sender configuration is invalid in Firebase Console (Authentication → Templates)."
         "ERROR_WEAK_PASSWORD" -> "Choose a stronger password with at least 6 characters."
-        "ERROR_USER_NOT_FOUND", "ERROR_INVALID_LOGIN_CREDENTIALS", "ERROR_WRONG_PASSWORD" ->
-            "Email or password is incorrect."
+        "ERROR_USER_NOT_FOUND",
+        "ERROR_INVALID_LOGIN_CREDENTIALS",
+        "ERROR_INVALID_CREDENTIAL",
+        "ERROR_WRONG_PASSWORD",
+        "ERROR_INVALID_PASSWORD" ->
+            "Email or password is incorrect. If you haven't set a password for this email yet, tap Forgot password? or Create an account."
         "ERROR_USER_DISABLED" -> "This Friends Account has been disabled. Contact support."
         "ERROR_USER_TOKEN_EXPIRED", "ERROR_INVALID_USER_TOKEN" ->
             "Your session expired. Log out and log back in, then try again."
         "ERROR_REQUIRES_RECENT_LOGIN" -> "Please enter your current password to confirm this action."
         "ERROR_OPERATION_NOT_ALLOWED" ->
             "Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication → Sign-in method."
+        "ERROR_CONFIGURATION_NOT_FOUND", "CONFIGURATION_NOT_FOUND" ->
+            "Firebase Authentication is not configured yet in Firebase Console. Enable Authentication → Sign-in method → Email/Password."
         "ERROR_TOO_MANY_REQUESTS" ->
-            "Too many email requests. Wait a few minutes, check your Spam/Junk folder, and try again."
+            "Too many requests. Wait a few minutes, check your Spam/Junk folder, and try again."
         "ERROR_QUOTA_EXCEEDED" ->
             "Firebase email sending quota exceeded for today. Try again later or check your Firebase Console quota."
         "ERROR_UNAUTHORIZED_DOMAIN", "ERROR_UNAUTHORIZED_CONTINUE_URI" ->
@@ -105,6 +114,8 @@ internal fun authErrorMessageForCode(code: String?, fallback: String? = null): S
             "Security verification (reCAPTCHA / App Check) failed. Verify Firebase App Check settings and try again."
         "ERROR_APP_NOT_AUTHORIZED" ->
             "This app build is not authorized for Firebase Authentication. Check package name and SHA fingerprints in Firebase Console."
+        "ERROR_INVALID_API_KEY", "API_KEY_INVALID", "API_KEY_ANDROID_APP_BLOCKED" ->
+            "Firebase rejected this app's API key. Check your Cloud Console API key restrictions and signing SHA-1."
         "ERROR_NETWORK_REQUEST_FAILED" ->
             "Network error. Check your internet connection and try again."
         "ERROR_INTERNAL_ERROR" ->
@@ -112,12 +123,16 @@ internal fun authErrorMessageForCode(code: String?, fallback: String? = null): S
         else -> {
             val lower = normalizedFallback.lowercase(Locale.ROOT)
             when {
+                "configuration_not_found" in lower ->
+                    "Firebase Authentication is not configured yet in Firebase Console. Enable Authentication → Sign-in method → Email/Password."
+                "api_key" in lower && ("blocked" in lower || "invalid" in lower || "expired" in lower) ->
+                    "Firebase rejected this app's API key. Check your Cloud Console API key restrictions and signing SHA-1."
                 "app check" in lower ->
                     "Firebase App Check rejected this request. Check App Check enforcement and debug/reCAPTCHA setup in Firebase Console."
                 "recaptcha" in lower || "captcha" in lower ->
                     "Security verification (reCAPTCHA) failed. Verify Firebase App Check settings and try again."
                 "too many requests" in lower || "unusual activity" in lower ->
-                    "Too many email requests. Wait a few minutes, check your Spam/Junk folder, and try again."
+                    "Too many requests. Wait a few minutes, check your Spam/Junk folder, and try again."
                 "quota" in lower ->
                     "Firebase email sending quota exceeded for today. Try again later or check your Firebase Console quota."
                 "operation_not_allowed" in lower || "sign-in provider is disabled" in lower ->
@@ -129,6 +144,7 @@ internal fun authErrorMessageForCode(code: String?, fallback: String? = null): S
             }
         }
     }
+    return if (!code.isNullOrBlank() && !base.contains(code)) "$base ($code)" else base
 }
 
 internal fun authErrorMessage(error: Throwable): String {
@@ -141,17 +157,12 @@ internal fun authErrorMessage(error: Throwable): String {
             if (authCode == "ERROR_USER_DISABLED" || authCode == "ERROR_USER_TOKEN_EXPIRED" || authCode == "ERROR_INVALID_USER_TOKEN") {
                 authErrorMessageForCode(authCode, error.localizedMessage)
             } else {
-                "No active account was found for this email. Create an account first."
+                val suffix = authCode?.let { " ($it)" }.orEmpty()
+                "No active account was found for this email. Create an account first.$suffix"
             }
         }
         is FirebaseAuthRecentLoginRequiredException -> "Please enter your current password to confirm this action."
-        is FirebaseAuthInvalidCredentialsException -> {
-            if (authCode != null && authCode != "ERROR_INVALID_LOGIN_CREDENTIALS" && authCode != "ERROR_WRONG_PASSWORD") {
-                authErrorMessageForCode(authCode, error.localizedMessage)
-            } else {
-                "The email or password is incorrect. Check your details and try again."
-            }
-        }
+        is FirebaseAuthInvalidCredentialsException -> authErrorMessageForCode(authCode, error.localizedMessage)
         else -> authErrorMessageForCode(authCode, error.localizedMessage)
     }
 }
@@ -167,7 +178,7 @@ fun createFriendsAccount(
     confirmPassword: String? = null,
     firestore: FirebaseFirestore? = null
 ): Job? {
-    val cleanEmail = email.trim()
+    val cleanEmail = normalizeFriendsEmail(email)
     val cleanUsername = normalizeFriendsUsername(username)
 
     validateFriendsUsername(cleanUsername)?.let {
@@ -195,7 +206,17 @@ fun createFriendsAccount(
 
             if (firestore != null) {
                 val usernameRef = firestore.collection("usernames").document(cleanUsername)
-                val existing = usernameRef.get().await()
+                val existing = try {
+                    usernameRef.get().await()
+                } catch (lookupError: Exception) {
+                    if (lookupError is CancellationException) throw lookupError
+                    Log.w(AUTH_TAG, "Username availability check failed during registration.", lookupError)
+                    runCatching { user.delete().await() }
+                    runCatching { auth.signOut() }
+                    createdUser = null
+                    onError("Account setup could not reach the database to reserve @$cleanUsername. Check your connection or App Check settings and try again.")
+                    return@launch
+                }
                 if (existing.exists() && existing.getString("userId") != user.uid) {
                     runCatching { user.delete().await() }
                     runCatching { auth.signOut() }
@@ -213,11 +234,12 @@ fun createFriendsAccount(
                             )
                         ).await()
                     } catch (reserveError: Exception) {
+                        if (reserveError is CancellationException) throw reserveError
                         Log.w(AUTH_TAG, "Username reservation conflict or error.", reserveError)
                         runCatching { user.delete().await() }
                         runCatching { auth.signOut() }
                         createdUser = null
-                        onError("That username is already taken or unavailable. Try another.")
+                        onError("Could not reserve @$cleanUsername (already taken or database denied write). Try another username.")
                         return@launch
                     }
                 }
@@ -262,7 +284,8 @@ fun createFriendsAccount(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.e(AUTH_TAG, "Friends Account registration failed.", error)
+            val errorCode = extractAuthErrorCode(error) ?: "unknown"
+            Log.e(AUTH_TAG, "Friends Account registration failed (code=$errorCode).", error)
             if (createdUser != null && error !is FirebaseAuthUserCollisionException) {
                 runCatching { createdUser?.delete()?.await() }
                 runCatching { Firebase.auth.signOut() }
@@ -282,7 +305,7 @@ fun signInToFriendsAccount(
     onError: (String) -> Unit,
     inFlightGuard: AtomicBoolean
 ): Job? {
-    val cleanEmail = email.trim()
+    val cleanEmail = normalizeFriendsEmail(email)
     validateFriendsEmail(cleanEmail)?.let {
         onError(it)
         return null
@@ -304,7 +327,8 @@ fun signInToFriendsAccount(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.e(AUTH_TAG, "Friends Account login failed.", error)
+            val errorCode = extractAuthErrorCode(error) ?: "unknown"
+            Log.e(AUTH_TAG, "Friends Account login failed (code=$errorCode).", error)
             onError(authErrorMessage(error))
         } finally {
             inFlightGuard.set(false)
@@ -319,7 +343,7 @@ fun sendFriendsPasswordReset(
     onError: (String) -> Unit,
     inFlightGuard: AtomicBoolean? = null
 ): Job? {
-    val cleanEmail = email.trim()
+    val cleanEmail = normalizeFriendsEmail(email)
     validateFriendsEmail(cleanEmail)?.let {
         onError(it.replace("your email address", "your account email first"))
         return null
@@ -333,7 +357,8 @@ fun sendFriendsPasswordReset(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            Log.e(AUTH_TAG, "Friends Account password reset request failed.", error)
+            val errorCode = extractAuthErrorCode(error) ?: "unknown"
+            Log.e(AUTH_TAG, "Friends Account password reset request failed (code=$errorCode).", error)
             onError(authErrorMessage(error))
         } finally {
             inFlightGuard?.set(false)

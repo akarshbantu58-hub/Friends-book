@@ -31,6 +31,10 @@ import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Videocam
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,7 +70,7 @@ import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassContainer
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.formatRelativeTime
 import com.example.ui.components.isDarkSurface
@@ -474,9 +479,10 @@ private fun NoteBubbleItem(
             .width(84.dp)
             .clickable(onClick = onClick)
     ) {
-        LiquidGlassSurface(
+        LiquidGlassContainer(
             shape = RoundedCornerShape(14.dp),
-            alpha = 0.88f,
+            lightAlpha = 0.88f,
+            darkAlpha = 0.88f,
             shadowElevation = 2.dp,
             modifier = Modifier.padding(bottom = 5.dp)
         ) {
@@ -517,6 +523,7 @@ private fun ChatThreadView(
 
     var input by remember { mutableStateOf("") }
     var replyToText by remember { mutableStateOf<String?>(null) }
+    var showVideoCall by remember { mutableStateOf(false) }
 
     val partnerName = conversation.participantNames.entries
         .firstOrNull { it.key != viewModel.uid }?.value
@@ -553,6 +560,16 @@ private fun ChatThreadView(
                 modifier = Modifier.weight(1f)
             )
             IconButton(
+                onClick = { showVideoCall = true },
+                modifier = Modifier.testTag("dm_video_call_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Videocam,
+                    contentDescription = "Start video call",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            IconButton(
                 onClick = {
                     val last = messages.lastOrNull()?.text ?: "Hey, how's your week going?"
                     viewModel.suggestReplies(last)
@@ -567,6 +584,22 @@ private fun ChatThreadView(
             if (onCloseOverlay != null) {
                 IconButton(onClick = onCloseOverlay) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close messages")
+                }
+            }
+        }
+
+        if (showVideoCall) {
+            Dialog(
+                onDismissRequest = { showVideoCall = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            ) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    AdaptiveVideoCallScreen(
+                        isTablet = maxWidth >= 600.dp,
+                        callerHandle = partnerName,
+                        onOpenChat = { showVideoCall = false },
+                        onEndCall = { showVideoCall = false }
+                    )
                 }
             }
         }
@@ -638,9 +671,10 @@ private fun ChatThreadView(
             }
         }
 
-        LiquidGlassSurface(
+        LiquidGlassContainer(
             shape = CircleShape,
-            alpha = 0.88f,
+            lightAlpha = 0.88f,
+            darkAlpha = 0.88f,
             shadowElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()

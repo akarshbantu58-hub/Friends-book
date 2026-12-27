@@ -42,7 +42,6 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.formatRelativeTime
-import com.example.ui.theme.ActionBlue
 import com.example.viewmodel.FriendsBookViewModel
 
 @Composable
@@ -77,7 +76,7 @@ fun NotificationsScreen(
             )
             if (notifications.any { !it.read }) {
                 TextButton(onClick = { viewModel.markAllNotificationsRead(notifications) }) {
-                    Text("Mark read", color = ActionBlue)
+                    Text("Mark read", color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -113,11 +112,11 @@ fun NotificationsScreen(
                         Button(
                             onClick = { viewModel.acceptFollowRequest(req.id) },
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ActionBlue),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                             modifier = Modifier.height(34.dp)
                         ) {
-                            Text("Confirm", style = MaterialTheme.typography.labelMedium, color = Color.White)
+                            Text("Confirm", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimary)
                         }
                     }
                 }
@@ -140,7 +139,7 @@ fun NotificationsScreen(
                             .clickable { viewModel.markNotificationRead(item.id) }
                             .background(
                                 if (item.read) Color.Transparent
-                                else ActionBlue.copy(alpha = 0.06f)
+                                else MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
                             )
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +169,7 @@ fun NotificationsScreen(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(ActionBlue)
+                                    .background(MaterialTheme.colorScheme.primary)
                             )
                         }
                     }

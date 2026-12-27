@@ -54,7 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassContainer
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
@@ -130,9 +130,10 @@ fun ProfileScreen(
             contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp)
         ) {
             item(key = "profile_header") {
-                LiquidGlassSurface(
+                LiquidGlassContainer(
                     shape = RoundedCornerShape(24.dp),
-                    alpha = 0.88f,
+                    lightAlpha = 0.88f,
+                    darkAlpha = 0.88f,
                     shadowElevation = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()

@@ -1,10 +1,10 @@
 package com.example.ui.components
 
 import android.text.format.DateUtils
-import java.util.Locale
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Verified
@@ -54,25 +53,30 @@ import coil.compose.AsyncImage
 import com.example.data.BuiltInMedia
 import com.example.ui.theme.CloseFriendsGreen
 import com.example.ui.theme.FriendsBookColors
+import com.example.ui.theme.FriendsBookMotion
+import com.example.ui.theme.LocalFriendsBook
+import com.example.ui.theme.ManropeFontFamily
 import com.example.ui.theme.StoryAmber
 import com.example.ui.theme.StoryCoral
 import com.example.ui.theme.StoryMagenta
 import com.example.ui.theme.StoryPlum
 import com.example.ui.theme.StorySeenDark
 import com.example.ui.theme.StorySeenLight
-import com.example.ui.theme.WordmarkFontFamily
 import com.google.firebase.Timestamp
+import java.util.Locale
 
 @Composable
 fun FriendsBookWordmark(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onBackground,
-    fontSize: Float = 32f
+    fontSize: Float = 24f
 ) {
     Text(
         text = "FriendsBook",
-        fontFamily = WordmarkFontFamily,
+        fontFamily = ManropeFontFamily,
+        fontWeight = FontWeight.Bold,
         fontSize = fontSize.sp,
+        letterSpacing = (-0.5).sp,
         color = color,
         maxLines = 1,
         modifier = modifier
@@ -83,8 +87,8 @@ fun FriendsBookWordmark(
 fun HairlineDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)
     )
 }
 
@@ -136,7 +140,7 @@ fun StoryAvatar(
                 }
             )
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
         val drawableRes = BuiltInMedia.resolveDrawable(avatarUrl)
@@ -158,7 +162,7 @@ fun StoryAvatar(
             val initials = username.trim().take(2).uppercase().ifBlank { "FB" }
             Text(
                 text = initials,
-                style = MaterialTheme.typography.titleMedium.copy(
+                style = LocalFriendsBook.current.text.titleMd.copy(
                     fontWeight = FontWeight.Bold,
                     fontSize = (size.value * 0.34f).sp
                 ),
@@ -196,7 +200,7 @@ fun MediaImage(
         error = previewPainter,
         colorFilter = colorFilter,
         contentScale = contentScale,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
     )
 }
 
@@ -204,9 +208,9 @@ fun MediaImage(
 fun DoubleTapHeartOverlay(visible: Boolean, modifier: Modifier = Modifier) {
     val scale by animateFloatAsState(
         targetValue = if (visible) 1f else 0.4f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+        animationSpec = tween(
+            durationMillis = FriendsBookMotion.LikeBurstMs,
+            easing = FriendsBookMotion.LikeBurstEasing
         ),
         label = "doubleTapHeartScale"
     )
@@ -232,11 +236,7 @@ object PhotoFilters {
     val all = listOf("Original", "Clarendon", "Warm", "Mono", "Fade", "Noir")
 
     fun colorFilterFor(name: String): ColorFilter? = when (name) {
-        "Clarendon" -> ColorFilter.colorMatrix(
-            ColorMatrix().apply {
-                setToSaturation(1.28f)
-            }
-        )
+        "Clarendon" -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.28f) })
         "Warm" -> ColorFilter.colorMatrix(
             ColorMatrix(
                 floatArrayOf(
@@ -247,9 +247,7 @@ object PhotoFilters {
                 )
             )
         )
-        "Mono" -> ColorFilter.colorMatrix(
-            ColorMatrix().apply { setToSaturation(0f) }
-        )
+        "Mono" -> ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
         "Fade" -> ColorFilter.colorMatrix(
             ColorMatrix(
                 floatArrayOf(
@@ -285,6 +283,7 @@ fun EmptyStateView(
     onSecondaryAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val fb = LocalFriendsBook.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -294,14 +293,14 @@ fun EmptyStateView(
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             modifier = Modifier.size(68.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onBackground,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(30.dp)
                 )
             }
@@ -309,14 +308,14 @@ fun EmptyStateView(
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = fb.text.headlineMd,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onBackground
+            color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = fb.text.bodyMd,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -331,14 +330,14 @@ fun EmptyStateView(
                 ),
                 modifier = Modifier.height(48.dp)
             ) {
-                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+                Text(actionLabel, style = fb.text.labelLg)
             }
         }
         if (secondaryActionLabel != null && onSecondaryAction != null) {
             Spacer(Modifier.height(10.dp))
             Text(
                 text = secondaryActionLabel,
-                style = MaterialTheme.typography.labelLarge,
+                style = fb.text.labelLg,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clip(CircleShape)

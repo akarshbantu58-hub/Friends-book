@@ -93,9 +93,9 @@ import com.example.data.AppPreferences
 import com.example.data.ThemeMode
 import com.example.ui.components.FriendsBookWordmark
 import com.example.ui.components.HairlineDivider
-import com.example.ui.components.LiquidGlassSurface
-import com.example.ui.components.SidebarNavItem
-import com.example.ui.components.TabletNavigationSidebar
+import com.example.ui.components.LiquidGlassContainer
+import com.example.ui.components.TabletLiquidGlassSidebar
+import com.example.ui.components.TabletNavDestination
 import com.example.ui.components.isDarkSurface
 import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.FriendsBookTheme
@@ -176,33 +176,32 @@ fun GuestShellScreen(
             ) {
                 val useSidebar = maxWidth >= 600.dp
                 val expandedSidebar = maxWidth >= 840.dp
-                val sidebarItems = remember {
-                    GuestTab.entries.map { tab ->
-                        SidebarNavItem(
-                            id = tab.name,
-                            label = tab.label,
-                            selectedIcon = tab.selectedIcon,
-                            unselectedIcon = tab.unselectedIcon,
-                            testTag = tab.testTag
-                        )
-                    }
+                val activeDestination = when (currentTab) {
+                    GuestTab.HOME -> TabletNavDestination.Home
+                    GuestTab.EXPLORE -> TabletNavDestination.Search
+                    GuestTab.CREATE -> TabletNavDestination.Create
+                    GuestTab.REELS -> TabletNavDestination.Reels
+                    GuestTab.PROFILE -> TabletNavDestination.Profile
                 }
 
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (useSidebar && overlay == GuestOverlay.NONE) {
-                        TabletNavigationSidebar(
-                            items = sidebarItems,
-                            selectedId = currentTab.name,
+                        TabletLiquidGlassSidebar(
+                            selected = activeDestination,
                             expanded = expandedSidebar,
                             darkStyle = isReelsDarkMode,
                             footerLabel = "Guest mode",
                             footerSublabel = if (firebaseConfigured) "Tap to sign in" else "Local preview",
                             isGuestFooter = true,
                             onFooterClick = if (firebaseConfigured) onRequestSignIn else null,
-                            onSelect = { id ->
-                                val tab = GuestTab.valueOf(id)
-                                if (tab == GuestTab.CREATE) overlay = GuestOverlay.CREATE
-                                else currentTab = tab
+                            onSelect = { dest ->
+                                when (dest) {
+                                    TabletNavDestination.Home -> currentTab = GuestTab.HOME
+                                    TabletNavDestination.Search -> currentTab = GuestTab.EXPLORE
+                                    TabletNavDestination.Create -> overlay = GuestOverlay.CREATE
+                                    TabletNavDestination.Reels -> currentTab = GuestTab.REELS
+                                    TabletNavDestination.Profile -> currentTab = GuestTab.PROFILE
+                                }
                             }
                         )
                     }
@@ -399,9 +398,10 @@ private fun GuestHomeContent(
             }
 
             item {
-                LiquidGlassSurface(
+                LiquidGlassContainer(
                     shape = RoundedCornerShape(24.dp),
-                    alpha = 0.86f,
+                    lightAlpha = 0.86f,
+                    darkAlpha = 0.86f,
                     shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -578,9 +578,10 @@ private fun GuestExploreContent(
 
             item {
                 Spacer(Modifier.height(8.dp))
-                LiquidGlassSurface(
+                LiquidGlassContainer(
                     shape = RoundedCornerShape(24.dp),
-                    alpha = 0.86f,
+                    lightAlpha = 0.86f,
+                    darkAlpha = 0.86f,
                     shadowElevation = 6.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -824,9 +825,10 @@ private fun GuestProfileContent(
             }
 
             item {
-                LiquidGlassSurface(
+                LiquidGlassContainer(
                     shape = RoundedCornerShape(24.dp),
-                    alpha = 0.86f,
+                    lightAlpha = 0.86f,
+                    darkAlpha = 0.86f,
                     shadowElevation = 4.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -974,18 +976,13 @@ private fun GuestBottomBar(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
-        LiquidGlassSurface(
+        LiquidGlassContainer(
             shape = CircleShape,
-            alpha = if (darkStyle) 0.72f else 0.88f,
+            lightAlpha = if (darkStyle) 0.72f else 0.88f,
+            darkAlpha = if (darkStyle) 0.76f else 0.88f,
             shadowElevation = 12.dp,
-            darkStyle = isDark,
-            containerColor = if (darkStyle) {
-                Color(0xFF1A1410).copy(alpha = 0.76f)
-            } else if (isDark) {
-                FriendsBookColors.DarkSurfaceContainerLow.copy(alpha = 0.88f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.88f)
-            },
+            forceDark = darkStyle,
+            darkBaseColor = if (darkStyle) Color(0xFF1A1410) else FriendsBookColors.DarkSurfaceContainerLow,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(

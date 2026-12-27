@@ -68,7 +68,7 @@ import com.example.data.Post
 import com.example.data.UiState
 import com.example.ui.components.DoubleTapHeartOverlay
 import com.example.ui.components.EmptyStateView
-import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassContainer
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
@@ -151,12 +151,12 @@ fun ReelsScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LiquidGlassSurface(
+            LiquidGlassContainer(
                 shape = CircleShape,
-                alpha = 0.56f,
+                darkAlpha = 0.56f,
                 shadowElevation = 6.dp,
-                darkStyle = true,
-                containerColor = Color(0xFF1A1410).copy(alpha = 0.52f)
+                forceDark = true,
+                darkBaseColor = Color(0xFF1A1410)
             ) {
                 Text(
                     text = "Reels",
@@ -166,12 +166,12 @@ fun ReelsScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
-            LiquidGlassSurface(
+            LiquidGlassContainer(
                 shape = CircleShape,
-                alpha = 0.56f,
+                darkAlpha = 0.56f,
                 shadowElevation = 6.dp,
-                darkStyle = true,
-                containerColor = Color(0xFF1A1410).copy(alpha = 0.52f),
+                forceDark = true,
+                darkBaseColor = Color(0xFF1A1410),
                 modifier = Modifier.size(48.dp)
             ) {
                 IconButton(onClick = onOpenCreateReel, modifier = Modifier.fillMaxSize()) {
@@ -312,12 +312,12 @@ private fun ReelPageItem(
         )
 
         // Right-side floating Liquid Glass action column
-        LiquidGlassSurface(
+        LiquidGlassContainer(
             shape = CircleShape,
-            alpha = 0.48f,
+            darkAlpha = 0.48f,
             shadowElevation = 8.dp,
-            darkStyle = true,
-            containerColor = Color(0xFF1A1410).copy(alpha = 0.46f),
+            forceDark = true,
+            darkBaseColor = Color(0xFF1A1410),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 12.dp, bottom = 104.dp)

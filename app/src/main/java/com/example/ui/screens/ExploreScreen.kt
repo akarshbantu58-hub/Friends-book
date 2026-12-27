@@ -1,32 +1,33 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,9 +41,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,15 +53,19 @@ import com.example.data.AiUiState
 import com.example.data.Post
 import com.example.data.UiState
 import com.example.data.UserProfile
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import com.example.ui.components.AdaptiveDiagonalBackground
 import com.example.ui.components.EmptyStateView
-import com.example.ui.components.LiquidGlassSurface
+import com.example.ui.components.LiquidGlassContainer
 import com.example.ui.components.MediaImage
 import com.example.ui.components.StoryAvatar
 import com.example.ui.components.VerifiedBadge
 import com.example.ui.theme.FriendsBookColors
+import com.example.ui.theme.FriendsBookRadius
+import com.example.ui.theme.FriendsBookSpacing
+import com.example.ui.theme.LocalFriendsBook
 import com.example.viewmodel.FriendsBookViewModel
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 @Composable
 fun ExploreScreen(
@@ -66,6 +73,10 @@ fun ExploreScreen(
     onOpenUserProfile: (String) -> Unit,
     onOpenPostComments: (Post) -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val fb = LocalFriendsBook.current
+    val hazeState = remember { HazeState() }
+
     val feedState by viewModel.publicPosts.collectAsStateWithLifecycle()
     val profiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val myFollows by viewModel.myFollows.collectAsStateWithLifecycle()
@@ -84,8 +95,8 @@ fun ExploreScreen(
             val clean = tag.lowercase().removePrefix("#")
             if (clean.isNotBlank()) counts[clean] = (counts[clean] ?: 0) + 1
         }
-        val fromPosts = counts.entries.sortedByDescending { it.value }.map { it.key }.take(10)
-        fromPosts.ifEmpty { listOf("travel", "minimal", "coffee", "goldenhour", "citylights", "analog") }
+        val fromPosts = counts.entries.sortedByDescending { it.value }.map { it.key }.take(8)
+        fromPosts.ifEmpty { listOf("ceramics", "architecture", "coffee", "goldenhour", "botanicals") }
     }
 
     val filteredPosts = remember(posts, query, activeTag) {
@@ -101,7 +112,7 @@ fun ExploreScreen(
         }
     }
 
-    val suggestedCreators = remember(profiles, query, viewModel.uid) {
+    val suggestedStudios = remember(profiles, query, viewModel.uid) {
         profiles.filter { it.userId != viewModel.uid }
             .filter {
                 val q = query.trim()
@@ -109,123 +120,341 @@ fun ExploreScreen(
                     it.username.contains(q, ignoreCase = true) ||
                     it.displayName.contains(q, ignoreCase = true)
             }
-            .take(12)
+            .take(6)
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
-        // Liquid Glass pill search bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            LiquidGlassSurface(
-                shape = CircleShape,
-                alpha = 0.88f,
-                shadowElevation = 6.dp,
+    AdaptiveDiagonalBackground {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWide = maxWidth >= 600.dp
+
+            // Scrollable content behind floating glass search header
+            Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
+                    .fillMaxSize()
+                    .hazeSource(state = hazeState),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 768.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = if (isWide) FriendsBookSpacing.GutterXl else FriendsBookSpacing.PageMargin,
+                            end = if (isWide) FriendsBookSpacing.GutterXl else FriendsBookSpacing.PageMargin,
+                            top = 128.dp,
+                            bottom = 112.dp
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterLg)
+                ) {
+                    // AI Discovery Ideas
+                    when (val ai = aiSearchIdeas) {
+                        is AiUiState.Loading -> {
+                            Text(
+                                text = "Generating discovery topics...",
+                                style = fb.text.labelSm,
+                                color = colors.primary
+                            )
+                        }
+                        is AiUiState.Success -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)) {
+                                Text(
+                                    text = "Discovery Ideas",
+                                    style = fb.text.labelLg,
+                                    color = colors.primary
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)
+                                ) {
+                                    ai.data.forEach { idea ->
+                                        ExploreGlassChip(
+                                            label = idea,
+                                            selected = false,
+                                            hazeState = hazeState,
+                                            onClick = { query = idea }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        else -> Unit
+                    }
+
+                    // Search history
+                    if (searchHistory.isNotEmpty() && query.isEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterXs)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Recent searches",
+                                    style = fb.text.labelLg,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { viewModel.clearSearchHistory() }) {
+                                    Text("Clear", style = fb.text.labelSm, color = colors.primary)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)
+                            ) {
+                                searchHistory.forEach { recent ->
+                                    ExploreGlassChip(
+                                        label = recent,
+                                        selected = false,
+                                        hazeState = hazeState,
+                                        onClick = { query = recent }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Featured Studios Glass Card
+                    if (suggestedStudios.isNotEmpty()) {
+                        LiquidGlassContainer(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = FriendsBookRadius.Lg,
+                            hazeState = hazeState,
+                            blurRadius = 24.dp,
+                            lightAlpha = 0.75f,
+                            darkAlpha = 0.70f,
+                            lightBorderAlpha = 0.45f,
+                            darkBorderAlpha = 0.35f,
+                            shadowElevation = 2.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(FriendsBookSpacing.GutterLg),
+                                verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Featured Studios",
+                                        style = fb.text.titleMd,
+                                        color = colors.onSurface
+                                    )
+                                    Text(
+                                        text = "${suggestedStudios.size} creators",
+                                        style = fb.text.labelSm,
+                                        color = colors.primary
+                                    )
+                                }
+                                if (isWide) {
+                                    suggestedStudios.chunked(3).forEach { rowProfiles ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                        ) {
+                                            rowProfiles.forEach { creator ->
+                                                StudioCreatorCard(
+                                                    profile = creator,
+                                                    isFollowing = followingIds.contains(creator.userId),
+                                                    onFollowToggle = {
+                                                        viewModel.toggleFollow(creator, followingIds.contains(creator.userId))
+                                                    },
+                                                    onOpen = { onOpenUserProfile(creator.userId) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            repeat(3 - rowProfiles.size) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)) {
+                                        suggestedStudios.take(4).forEach { creator ->
+                                            StudioCreatorCard(
+                                                profile = creator,
+                                                isFollowing = followingIds.contains(creator.userId),
+                                                onFollowToggle = {
+                                                    viewModel.toggleFollow(creator, followingIds.contains(creator.userId))
+                                                },
+                                                onOpen = { onOpenUserProfile(creator.userId) },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Varied-size bento media grid
+                    if (filteredPosts.isEmpty()) {
+                        EmptyStateView(
+                            icon = Icons.Outlined.Search,
+                            title = "Nothing matches yet",
+                            subtitle = "Try another keyword or clear your hashtag filter to discover posts."
+                        )
+                    } else if (isWide) {
+                        BentoExploreGrid(
+                            posts = filteredPosts,
+                            hazeState = hazeState,
+                            onTileClick = onOpenPostComments
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)) {
+                            filteredPosts.chunked(2).forEach { rowPosts ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(190.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                ) {
+                                    rowPosts.forEach { post ->
+                                        ExplorePostTile(
+                                            post = post,
+                                            hazeState = hazeState,
+                                            onClick = { onOpenPostComments(post) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                        )
+                                    }
+                                    if (rowPosts.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Sticky Floating Glass Search Bar + Trending Chips
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .widthIn(max = 768.dp)
+                    .fillMaxWidth()
+                    .padding(
+                        horizontal = if (isWide) FriendsBookSpacing.GutterXl else FriendsBookSpacing.PageMargin,
+                        vertical = FriendsBookSpacing.GutterMd
+                    ),
+                verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) {
-                            Text(
-                                text = "Search users, posts, #hashtags",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    if (query.isNotEmpty()) {
-                        IconButton(
-                            onClick = { query = "" }
+                    LiquidGlassContainer(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = CircleShape,
+                        hazeState = hazeState,
+                        blurRadius = 32.dp,
+                        lightAlpha = 0.80f,
+                        darkAlpha = 0.80f,
+                        lightBorderAlpha = 0.50f,
+                        darkBorderAlpha = 0.40f,
+                        shadowElevation = 6.dp
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = FriendsBookSpacing.GutterLg),
+                            horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Clear search",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = null,
+                                tint = colors.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) {
+                                    Text(
+                                        text = "Search creators, #stoneware, or studios...",
+                                        style = fb.text.bodyMd,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = query,
+                                    onValueChange = { query = it },
+                                    singleLine = true,
+                                    textStyle = fb.text.bodyMd.copy(color = colors.onSurface),
+                                    cursorBrush = SolidColor(FriendsBookColors.Accent),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("explore_search_input")
+                                )
+                            }
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Clear search",
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    LiquidGlassContainer(
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape,
+                        hazeState = hazeState,
+                        blurRadius = 32.dp,
+                        lightAlpha = 0.80f,
+                        darkAlpha = 0.80f,
+                        shadowElevation = 6.dp
+                    ) {
+                        IconButton(
+                            onClick = {
+                                val target = query.ifBlank { activeTag ?: "photography" }
+                                viewModel.recordSearchQuery(target)
+                                viewModel.suggestExploreTopics(target)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = "AI discovery ideas",
+                                tint = FriendsBookColors.Accent,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
-            }
 
-            LiquidGlassSurface(
-                shape = CircleShape,
-                alpha = 0.88f,
-                shadowElevation = 6.dp,
-                modifier = Modifier.size(48.dp)
-            ) {
-                IconButton(
-                    onClick = {
-                        val target = query.ifBlank { activeTag ?: "photography" }
-                        viewModel.recordSearchQuery(target)
-                        viewModel.suggestExploreTopics(target)
-                    },
-                    modifier = Modifier.fillMaxSize()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AutoAwesome,
-                        contentDescription = "AI smart search ideas",
-                        tint = FriendsBookColors.Accent
+                    ExploreGlassChip(
+                        label = "Trending",
+                        selected = activeTag == null,
+                        hazeState = hazeState,
+                        onClick = { activeTag = null }
                     )
-                }
-            }
-        }
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 108.dp)
-        ) {
-            // Trending Hashtags
-            item(key = "hashtags_row") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    item {
-                        TagChip(
-                            label = "For you",
-                            selected = activeTag == null,
-                            onClick = { activeTag = null }
-                        )
-                    }
-                    items(trendingTags) { tag ->
-                        TagChip(
+                    trendingTags.forEach { tag ->
+                        ExploreGlassChip(
                             label = "#$tag",
                             selected = activeTag.equals(tag, ignoreCase = true),
+                            hazeState = hazeState,
                             onClick = {
                                 activeTag = if (activeTag == tag) null else tag
                                 viewModel.recordSearchQuery(tag)
@@ -234,167 +463,128 @@ fun ExploreScreen(
                     }
                 }
             }
+        }
+    }
+}
 
-            // AI Search Ideas when triggered
-            when (val ai = aiSearchIdeas) {
-                is AiUiState.Loading -> {
-                    item(key = "ai_loading") {
-                        Text(
-                            text = "Gemini is suggesting discovery topics...",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-                is AiUiState.Success -> {
-                    item(key = "ai_ideas") {
-                        Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                            Text(
-                                text = "AI Discovery Ideas",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(ai.data) { idea ->
-                                    TagChip(
-                                        label = idea,
-                                        selected = false,
-                                        onClick = { query = idea }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> Unit
-            }
-
-            // Search History chips
-            if (searchHistory.isNotEmpty() && query.isEmpty()) {
-                item(key = "search_history") {
-                    Row(
+@Composable
+private fun BentoExploreGrid(
+    posts: List<Post>,
+    hazeState: HazeState,
+    onTileClick: (Post) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+    ) {
+        posts.chunked(6).forEach { block ->
+            if (block.size >= 4) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(372.dp),
+                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                ) {
+                    ExplorePostTile(
+                        post = block[0],
+                        hazeState = hazeState,
+                        onClick = { onTileClick(block[0]) },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Recent searches",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { viewModel.clearSearchHistory() }) {
-                            Text("Clear", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(searchHistory) { recent ->
-                            TagChip(
-                                label = recent,
-                                selected = false,
-                                onClick = { query = recent }
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Suggested creators
-            if (suggestedCreators.isNotEmpty()) {
-                item(key = "creators") {
-                    Text(
-                        text = "Suggested for you",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp)
+                            .weight(1f)
+                            .fillMaxHeight()
                     )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(suggestedCreators, key = { it.userId }) { creator ->
-                            SuggestedCreatorCard(
-                                profile = creator,
-                                isFollowing = followingIds.contains(creator.userId),
-                                onFollowToggle = {
-                                    viewModel.toggleFollow(creator, followingIds.contains(creator.userId))
-                                },
-                                onOpen = { onOpenUserProfile(creator.userId) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-            }
-
-            // Staggered rounded 16dp Explore media cards
-            if (filteredPosts.isEmpty()) {
-                item(key = "explore_empty") {
-                    EmptyStateView(
-                        icon = Icons.Outlined.Search,
-                        title = "Nothing matches yet",
-                        subtitle = "Try another keyword or clear your hashtag filter to discover posts."
-                    )
-                }
-            } else {
-                val rows = filteredPosts.chunked(2)
-                items(rows.size, key = { "row_$it" }) { rowIndex ->
-                    val rowItems = rows[rowIndex]
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
-                            .padding(bottom = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .weight(2f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
                     ) {
-                        rowItems.forEachIndexed { colIndex, post ->
-                            val aspect = if ((rowIndex + colIndex) % 3 == 0) 0.78f else 1.0f
-                            Box(
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp),
+                            horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                        ) {
+                            ExplorePostTile(
+                                post = block[1],
+                                hazeState = hazeState,
+                                onClick = { onTileClick(block[1]) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .aspectRatio(aspect)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { onOpenPostComments(post) }
-                            ) {
-                                MediaImage(
-                                    mediaKeyOrUrl = post.mediaUrls.firstOrNull() ?: "",
-                                    contentDescription = post.caption,
-                                    filterName = post.filterName,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                if (post.mediaType == "reel") {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = Color.Black.copy(alpha = 0.45f),
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp)
-                                            .size(28.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Filled.PlayArrow,
-                                                contentDescription = "Reel",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                                    .fillMaxHeight()
+                            )
+                            ExplorePostTile(
+                                post = block[2],
+                                hazeState = hazeState,
+                                onClick = { onTileClick(block[2]) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
                         }
-                        if (rowItems.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                        ExplorePostTile(
+                            post = block[3],
+                            hazeState = hazeState,
+                            onClick = { onTileClick(block[3]) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                        )
+                    }
+                }
+                val rest = block.drop(4)
+                if (rest.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp),
+                        horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                    ) {
+                        if (rest.size == 2) {
+                            ExplorePostTile(
+                                post = rest[0],
+                                hazeState = hazeState,
+                                onClick = { onTileClick(rest[0]) },
+                                modifier = Modifier
+                                    .weight(2f)
+                                    .fillMaxHeight()
+                            )
+                            ExplorePostTile(
+                                post = rest[1],
+                                hazeState = hazeState,
+                                onClick = { onTileClick(rest[1]) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        } else {
+                            ExplorePostTile(
+                                post = rest[0],
+                                hazeState = hazeState,
+                                onClick = { onTileClick(rest[0]) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .fillMaxHeight()
+                            )
                         }
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp),
+                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                ) {
+                    block.forEach { post ->
+                        ExplorePostTile(
+                            post = post,
+                            hazeState = hazeState,
+                            onClick = { onTileClick(post) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
                     }
                 }
             }
@@ -403,88 +593,211 @@ fun ExploreScreen(
 }
 
 @Composable
-private fun TagChip(
+private fun ExploreGlassChip(
     label: String,
     selected: Boolean,
+    hazeState: HazeState,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = CircleShape,
-        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier
-            .clip(CircleShape)
-            .clickable(onClick = onClick)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
-        )
+    val colors = MaterialTheme.colorScheme
+    val fb = LocalFriendsBook.current
+    if (selected) {
+        Surface(
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(role = Role.Tab, onClick = onClick),
+            shape = CircleShape,
+            color = colors.primary,
+            shadowElevation = 2.dp
+        ) {
+            Text(
+                text = label,
+                style = fb.text.labelLg,
+                color = colors.onPrimary,
+                modifier = Modifier.padding(
+                    horizontal = FriendsBookSpacing.GutterLg,
+                    vertical = FriendsBookSpacing.GutterSm
+                )
+            )
+        }
+    } else {
+        LiquidGlassContainer(
+            modifier = Modifier.clickable(role = Role.Tab, onClick = onClick),
+            shape = CircleShape,
+            hazeState = hazeState,
+            blurRadius = 24.dp,
+            lightAlpha = 0.75f,
+            darkAlpha = 0.75f,
+            lightBorderAlpha = 0.45f,
+            darkBorderAlpha = 0.35f,
+            shadowElevation = 0.dp
+        ) {
+            Text(
+                text = label,
+                style = fb.text.labelLg,
+                color = colors.onSurface,
+                modifier = Modifier.padding(
+                    horizontal = FriendsBookSpacing.GutterLg,
+                    vertical = FriendsBookSpacing.GutterSm
+                )
+            )
+        }
     }
 }
 
 @Composable
-private fun SuggestedCreatorCard(
+private fun StudioCreatorCard(
     profile: UserProfile,
     isFollowing: Boolean,
     onFollowToggle: () -> Unit,
-    onOpen: () -> Unit
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    LiquidGlassSurface(
-        shape = RoundedCornerShape(18.dp),
-        alpha = 0.88f,
-        shadowElevation = 4.dp,
-        modifier = Modifier
-            .width(146.dp)
-            .clip(RoundedCornerShape(18.dp))
+    val colors = MaterialTheme.colorScheme
+    val fb = LocalFriendsBook.current
+    val cardBg = if (fb.isDark) {
+        FriendsBookColors.DarkSurfaceContainerHighest.copy(alpha = 0.60f)
+    } else {
+        FriendsBookColors.LightSurfaceContainerLow.copy(alpha = 0.75f)
+    }
+    Row(
+        modifier = modifier
+            .clip(FriendsBookRadius.Md)
+            .background(cardBg)
+            .border(BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.30f)), FriendsBookRadius.Md)
             .clickable(onClick = onOpen)
+            .padding(FriendsBookSpacing.GutterSm),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = FriendsBookSpacing.GutterXs),
+            horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             StoryAvatar(
                 avatarUrl = profile.avatarUrl,
                 username = profile.username,
-                size = 54.dp
+                size = 40.dp
             )
-            Spacer(Modifier.height(8.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = profile.username,
+                        style = fb.text.labelLg,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (profile.verified) VerifiedBadge(size = 12.dp)
+                }
                 Text(
-                    text = profile.username,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    text = profile.displayName,
+                    style = fb.text.bodySm,
+                    color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (profile.verified) VerifiedBadge(size = 12.dp)
             }
+        }
+        val pillBg = if (isFollowing) {
+            if (fb.isDark) FriendsBookColors.DarkSurfaceContainerHigh else FriendsBookColors.LightSurfaceContainerHighest
+        } else {
+            colors.primary
+        }
+        val pillTextColor = if (isFollowing) colors.onSurface else colors.onPrimary
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(pillBg)
+                .clickable(role = Role.Button, onClick = onFollowToggle)
+                .padding(
+                    horizontal = FriendsBookSpacing.GutterMd,
+                    vertical = FriendsBookSpacing.GutterSm
+                )
+        ) {
             Text(
-                text = profile.displayName,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = if (isFollowing) "Following" else "Follow",
+                style = fb.text.labelSm,
+                color = pillTextColor
             )
-            Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = onFollowToggle,
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isFollowing) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primary,
-                    contentColor = if (isFollowing) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onPrimary
-                ),
+        }
+    }
+}
+
+@Composable
+private fun ExplorePostTile(
+    post: Post,
+    hazeState: HazeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    val fb = LocalFriendsBook.current
+    Box(
+        modifier = modifier
+            .shadow(6.dp, FriendsBookRadius.Lg, clip = false)
+            .clip(FriendsBookRadius.Lg)
+            .background(colors.surfaceContainerHigh)
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
+        MediaImage(
+            mediaKeyOrUrl = post.mediaUrls.firstOrNull() ?: "",
+            contentDescription = post.caption,
+            filterName = post.filterName,
+            modifier = Modifier.fillMaxSize()
+        )
+        if (post.mediaType == "reel") {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
+                    .align(Alignment.TopEnd)
+                    .padding(FriendsBookSpacing.GutterMd)
+                    .clip(CircleShape)
+                    .background(FriendsBookColors.LightInverseSurface.copy(alpha = 0.72f))
+                    .padding(
+                        horizontal = FriendsBookSpacing.GutterSm,
+                        vertical = FriendsBookSpacing.GutterXs
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.SmartDisplay,
+                    contentDescription = "Reel",
+                    tint = FriendsBookColors.LightInverseOnSurface,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+        if (post.location.isNotBlank()) {
+            LiquidGlassContainer(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(FriendsBookSpacing.GutterMd),
+                shape = CircleShape,
+                hazeState = hazeState,
+                blurRadius = 24.dp,
+                lightBaseColor = FriendsBookColors.LightSurfaceContainerLowest,
+                lightAlpha = 0.80f,
+                darkBaseColor = FriendsBookColors.LightSurfaceContainerLowest,
+                darkAlpha = 0.80f,
+                lightBorderAlpha = 0.40f,
+                darkBorderAlpha = 0.40f,
+                shadowElevation = 2.dp
             ) {
                 Text(
-                    text = if (isFollowing) "Following" else "Follow",
-                    style = MaterialTheme.typography.labelMedium
+                    text = post.location,
+                    style = fb.text.labelSm,
+                    color = FriendsBookColors.LightOnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(
+                        horizontal = FriendsBookSpacing.GutterMd,
+                        vertical = FriendsBookSpacing.GutterXs
+                    )
                 )
             }
         }
