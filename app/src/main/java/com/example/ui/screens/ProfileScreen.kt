@@ -37,9 +37,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,22 +74,33 @@ fun ProfileScreen(
     onOpenCreate: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenEditProfile: () -> Unit,
-    onOpenPostComments: (Post) -> Unit
+    onOpenPostComments: (Post) -> Unit,
+    onOpenConnections: (Int) -> Unit = {},
+    onOpenCreatorDashboard: () -> Unit = {},
+    onOpenCollections: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
     val myPostsState by viewModel.myPosts.collectAsStateWithLifecycle()
     val savedPosts by viewModel.savedPosts.collectAsStateWithLifecycle()
     val stories by viewModel.stories.collectAsStateWithLifecycle()
+    val myAllStories by viewModel.myAllStories.collectAsStateWithLifecycle()
+    val myFollowers by viewModel.myFollowers.collectAsStateWithLifecycle()
+    val myFollows by viewModel.myFollows.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val myPosts = (myPostsState as? UiState.Success)?.data ?: emptyList()
-    val myHighlights = remember(stories) {
-        stories.filter { it.userId == viewModel.uid && it.highlightTitle.isNotBlank() }
+    val sortedMyPosts = remember(myPosts) {
+        myPosts.sortedWith(compareByDescending<Post> { it.pinned }.thenByDescending { it.createdAt?.toDate()?.time ?: 0L })
+    }
+    val myHighlights = remember(myAllStories, stories) {
+        (myAllStories + stories.filter { it.userId == viewModel.uid })
+            .filter { it.highlightTitle.isNotBlank() }
             .distinctBy { it.highlightTitle }
     }
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0 Grid, 1 Reels, 2 Saved
+    var showQrDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -119,6 +134,14 @@ fun ProfileScreen(
                 VerifiedBadge(size = 16.dp)
             }
             Spacer(Modifier.weight(1f))
+            if (profile != null) {
+                IconButton(onClick = { showQrDialog = true }) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.QrCode2,
+                        contentDescription = "Profile QR code"
+                    )
+                }
+            }
             IconButton(onClick = { onOpenCreate("post") }) {
                 Icon(Icons.Outlined.AddBox, contentDescription = "Create post")
             }
@@ -183,9 +206,17 @@ fun ProfileScreen(
                                 modifier = Modifier.weight(1f),
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
-                                StatBlock(formatCompactCount(myPosts.size.toLong()), "Posts")
-                                StatBlock(formatCompactCount(profile?.followersCount ?: 0L), "Followers")
-                                StatBlock(formatCompactCount(profile?.followingCount ?: 0L), "Following")
+                                StatBlock(formatCompactCount(sortedMyPosts.size.toLong()), "Posts")
+                                StatBlock(
+                                    count = formatCompactCount(maxOf(profile?.followersCount ?: 0L, myFollowers.size.toLong())),
+                                    label = "Followers",
+                                    onClick = { onOpenConnections(0) }
+                                )
+                                StatBlock(
+                                    count = formatCompactCount(maxOf(profile?.followingCount ?: 0L, myFollows.count { it.status == "active" }.toLong())),
+                                    label = "Following",
+                                    onClick = { onOpenConnections(1) }
+                                )
                             }
                         }
 
@@ -218,7 +249,52 @@ fun ProfileScreen(
                             )
                         }
 
-                        Spacer(Modifier.height(14.dp))
+                        if (profile?.category?.isNotBlank() == true) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = profile.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenCreatorDashboard)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Analytics, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("Insights", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenCollections)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Outlined.CollectionsBookmark, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("Collections", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -239,11 +315,15 @@ fun ProfileScreen(
                             }
                             Button(
                                 onClick = {
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, "Follow @${profile?.username ?: ""} on FriendsBook!")
+                                    if (profile != null) {
+                                        showQrDialog = true
+                                    } else {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "Join me on FriendsBook!")
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "Share profile"))
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "Share profile"))
                                 },
                                 shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
@@ -414,11 +494,18 @@ fun ProfileScreen(
             }
         }
     }
+
+    if (showQrDialog && profile != null) {
+        ProfileQrShareDialog(profile = profile, onDismiss = { showQrDialog = false })
+    }
 }
 
 @Composable
-private fun StatBlock(count: String, label: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun StatBlock(count: String, label: String, onClick: (() -> Unit)? = null) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    ) {
         Text(
             text = count,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)

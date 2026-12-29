@@ -1,0 +1,73 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    function isVideo() {
+      return request.resource.contentType.matches('video/(mp4|quicktime|webm)');
+    }
+
+    function isAudio() {
+      return request.resource.contentType.matches('audio/(mp4|aac|mpeg|ogg|webm|x-m4a)');
+    }
+
+    function underMb(mb) {
+      return request.resource.size < mb * 1024 * 1024;
+    }
+
+    // Profile avatars: publicly readable by signed-in members, writable only by owner (<= 5 MB)
+    match /avatars/{uid}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(uid) && isImage() && underMb(5);
+      allow delete: if isOwner(uid);
+    }
+
+    // Feed posts & carousel photos/videos (<= 25 MB image, <= 100 MB video)
+    match /posts/{uid}/{postId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(uid) && ((isImage() && underMb(25)) || (isVideo() && underMb(100)));
+      allow delete: if isOwner(uid);
+    }
+
+    // Stories media (auto-expired after 24h by Cloud Function)
+    match /stories/{uid}/{storyId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(uid) && ((isImage() && underMb(15)) || (isVideo() && underMb(60)));
+      allow delete: if isOwner(uid);
+    }
+
+    // Reels video uploads
+    match /reels/{uid}/{reelId}/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isOwner(uid) && ((isImage() && underMb(15)) || (isVideo() && underMb(150)));
+      allow delete: if isOwner(uid);
+    }
+
+    // Chat media & voice notes: scoped to authenticated conversation members via custom metadata
+    match /chats/{conversationId}/{senderUid}/{fileName} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == senderUid ||
+        request.auth.uid in resource.metadata.memberUids.split(',')
+      );
+      allow write: if isOwner(senderUid) &&
+        ((isImage() && underMb(15)) || (isVideo() && underMb(60)) || (isAudio() && underMb(10)));
+      allow delete: if isOwner(senderUid);
+    }
+
+    // Default deny everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

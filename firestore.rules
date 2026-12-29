@@ -41,8 +41,21 @@ service cloud.firestore {
       return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
+    function isOptBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptIntNonNeg(data, field) {
+      return !(field in data) || (data[field] is int && data[field] >= 0);
+    }
+
     function isStringList(val, maxSize) {
       return val is list && val.size() <= maxSize && (val.size() == 0 || val[0] is string);
+    }
+
+    function isOptHttpsUrl(data, field, maxLen) {
+      return !(field in data) || data[field] == null || data[field] == '' ||
+        (data[field] is string && data[field].size() <= maxLen && data[field].matches('^https://.*'));
     }
 
     function isAdmin() {
@@ -63,6 +76,14 @@ service cloud.firestore {
         isOptString(data, 'bio', 160) &&
         isOptString(data, 'website', 120) &&
         isOptString(data, 'avatarUrl', 250000) &&
+        (!('accountType' in data) || data.accountType in ['personal', 'creator', 'business']) &&
+        isOptString(data, 'category', 40) &&
+        (!('pinnedPostIds' in data) || isStringList(data.pinnedPostIds, 6)) &&
+        (!('closeFriendsIds' in data) || isStringList(data.closeFriendsIds, 200)) &&
+        isOptBool(data, 'suspended') &&
+        isOptBool(data, 'verificationRequested') &&
+        isOptBool(data, 'onlineVisible') &&
+        (!('lastActiveAt' in data) || data.lastActiveAt == null || data.lastActiveAt is timestamp) &&
         data.privateAccount is bool &&
         data.verified is bool &&
         data.postsCount is int && data.postsCount >= 0 &&
@@ -78,10 +99,25 @@ service cloud.firestore {
         isOptString(data, 'email', 254) &&
         data.commentControl in ['everyone', 'following', 'off'] &&
         data.messagePermission in ['everyone', 'following', 'off'] &&
+        (!('mentionPermission' in data) || data.mentionPermission in ['everyone', 'following', 'off']) &&
+        (!('tagPermission' in data) || data.tagPermission in ['everyone', 'following', 'off']) &&
+        (!('storyAudience' in data) || data.storyAudience in ['public', 'close_friends']) &&
+        isOptBool(data, 'showReadReceipts') &&
+        isOptBool(data, 'showOnlineStatus') &&
+        isOptBool(data, 'searchable') &&
+        isOptString(data, 'appLanguage', 16) &&
         (!('hiddenWords' in data) || isStringList(data.hiddenWords, 50)) &&
-        (!('blockedUserIds' in data) || isStringList(data.blockedUserIds, 100)) &&
-        (!('mutedUserIds' in data) || isStringList(data.mutedUserIds, 100)) &&
-        (!('restrictedUserIds' in data) || isStringList(data.restrictedUserIds, 100)) &&
+        (!('blockedUserIds' in data) || isStringList(data.blockedUserIds, 200)) &&
+        (!('mutedUserIds' in data) || isStringList(data.mutedUserIds, 200)) &&
+        (!('restrictedUserIds' in data) || isStringList(data.restrictedUserIds, 200)) &&
+        (!('hiddenPostIds' in data) || isStringList(data.hiddenPostIds, 300)) &&
+        (!('notInterestedPostIds' in data) || isStringList(data.notInterestedPostIds, 300)) &&
+        (!('savedAudioTitles' in data) || isStringList(data.savedAudioTitles, 100)) &&
+        (!('recentlyViewedReelIds' in data) || isStringList(data.recentlyViewedReelIds, 100)) &&
+        (!('recentlyViewedProfileIds' in data) || isStringList(data.recentlyViewedProfileIds, 100)) &&
+        (!('archivedConversationIds' in data) || isStringList(data.archivedConversationIds, 100)) &&
+        (!('mutedConversationIds' in data) || isStringList(data.mutedConversationIds, 100)) &&
+        (!('pinnedConversationIds' in data) || isStringList(data.pinnedConversationIds, 50)) &&
         data.pushLikes is bool &&
         data.pushComments is bool &&
         data.pushFollows is bool &&
@@ -98,6 +134,22 @@ service cloud.firestore {
         isTimestampValid(data.createdAt);
     }
 
+    function isValidCollection(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+        (!('postIds' in data) || isStringList(data.postIds, 200)) &&
+        isTimestampValid(data.createdAt) &&
+        isTimestampValid(data.updatedAt);
+    }
+
+    function isValidSession(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        isOptString(data, 'deviceName', 100) &&
+        isOptString(data, 'appVersion', 40) &&
+        isOptString(data, 'eventType', 32) &&
+        isTimestampValid(data.createdAt);
+    }
+
     function isValidPost(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         data.authorUsername is string && data.authorUsername.size() >= 1 && data.authorUsername.size() <= 40 &&
@@ -110,12 +162,16 @@ service cloud.firestore {
         data.caption is string && data.caption.size() <= 2200 &&
         isOptString(data, 'location', 100) &&
         isStringList(data.hashtags, 30) &&
+        (!('mentionedUsernames' in data) || isStringList(data.mentionedUsernames, 20)) &&
+        isOptString(data, 'collaboratorUsername', 40) &&
         isOptString(data, 'audioTitle', 120) &&
         isOptString(data, 'filterName', 40) &&
         data.visibility in ['public', 'followers', 'private'] &&
         data.likesCount is int && data.likesCount >= 0 &&
         data.commentsCount is int && data.commentsCount >= 0 &&
         data.viewsCount is int && data.viewsCount >= 0 &&
+        isOptIntNonNeg(data, 'sharesCount') &&
+        isOptBool(data, 'pinned') &&
         data.archived is bool &&
         isTimestampValid(data.createdAt) &&
         isTimestampValid(data.updatedAt);
@@ -135,6 +191,7 @@ service cloud.firestore {
         isOptString(data, 'authorAvatarUrl', 500) &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
         isOptString(data, 'replyToCommentId', 128) &&
+        (!('likedBy' in data) || isStringList(data.likedBy, 200)) &&
         data.likesCount is int && data.likesCount >= 0 &&
         isTimestampValid(data.createdAt);
     }
@@ -149,6 +206,16 @@ service cloud.firestore {
         isOptString(data, 'stickerText', 80) &&
         isOptString(data, 'backgroundHex', 16) &&
         isOptString(data, 'highlightTitle', 40) &&
+        isOptBool(data, 'archived') &&
+        isOptString(data, 'pollQuestion', 120) &&
+        isOptString(data, 'pollOptionA', 40) &&
+        isOptString(data, 'pollOptionB', 40) &&
+        (!('pollVotesA' in data) || isStringList(data.pollVotesA, 200)) &&
+        (!('pollVotesB' in data) || isStringList(data.pollVotesB, 200)) &&
+        isOptString(data, 'questionPrompt', 120) &&
+        isOptString(data, 'mentionUsername', 40) &&
+        isOptHttpsUrl(data, 'linkUrl', 240) &&
+        (!('viewerIds' in data) || isStringList(data.viewerIds, 200)) &&
         data.visibility in ['public', 'close_friends'] &&
         data.viewCount is int && data.viewCount >= 0 &&
         isTimestampValid(data.createdAt);
@@ -163,14 +230,19 @@ service cloud.firestore {
     }
 
     function isValidConversation(data) {
-      return data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 20 &&
+      return data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 50 &&
         data.memberUids[0] is string &&
         (!('participantNames' in data) || data.participantNames is map) &&
         (!('typingBy' in data) || data.typingBy is map) &&
+        (!('adminUids' in data) || isStringList(data.adminUids, 20)) &&
+        isOptString(data, 'groupDescription', 200) &&
+        isOptString(data, 'groupAvatarUrl', 250000) &&
+        isOptString(data, 'pinnedMessageId', 128) &&
+        isOptString(data, 'pinnedMessageText', 240) &&
         isOptString(data, 'title', 80) &&
         data.groupChat is bool &&
         data.lastMessage is string && data.lastMessage.size() <= 500 &&
-        isStringList(data.unreadBy, 20) &&
+        isStringList(data.unreadBy, 50) &&
         isTimestampValid(data.createdAt) &&
         isTimestampValid(data.updatedAt);
     }
@@ -179,14 +251,18 @@ service cloud.firestore {
       return data.conversationId is string && data.conversationId.size() >= 1 && data.conversationId.size() <= 128 &&
         data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
         data.senderUsername is string && data.senderUsername.size() >= 1 && data.senderUsername.size() <= 40 &&
-        data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 20 &&
+        data.memberUids is list && data.memberUids.size() >= 2 && data.memberUids.size() <= 50 &&
         data.memberUids[0] is string &&
         data.text is string && data.text.size() <= 1000 &&
-        data.messageType in ['text', 'image', 'voice', 'story_reply', 'call'] &&
+        data.messageType in ['text', 'image', 'video', 'voice', 'story_reply', 'call', 'post_share', 'reel_share', 'profile_share'] &&
         isOptString(data, 'mediaKey', 250000) &&
         isOptString(data, 'replyToText', 240) &&
         isOptString(data, 'reactionEmoji', 16) &&
-        isStringList(data.readBy, 20) &&
+        isOptString(data, 'sharedTargetId', 128) &&
+        isOptBool(data, 'edited') &&
+        isOptBool(data, 'forwarded') &&
+        isOptBool(data, 'pinned') &&
+        isStringList(data.readBy, 50) &&
         data.unsent is bool &&
         isTimestampValid(data.createdAt);
     }
@@ -196,7 +272,7 @@ service cloud.firestore {
         data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
         data.actorUsername is string && data.actorUsername.size() >= 1 && data.actorUsername.size() <= 40 &&
         isOptString(data, 'actorAvatarUrl', 500) &&
-        data.type in ['like', 'comment', 'reply', 'follow', 'follow_request', 'mention', 'story_reaction', 'message'] &&
+        data.type in ['like', 'comment', 'reply', 'follow', 'follow_request', 'mention', 'story_reaction', 'message', 'security'] &&
         data.text is string && data.text.size() >= 1 && data.text.size() <= 240 &&
         isOptString(data, 'targetId', 128) &&
         data.read is bool &&
@@ -227,11 +303,29 @@ service cloud.firestore {
 
     function isValidReport(data) {
       return data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
-        data.targetType in ['post', 'user', 'comment', 'message'] &&
+        data.targetType in ['post', 'user', 'comment', 'message', 'story'] &&
         data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
         data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 120 &&
         isOptString(data, 'details', 500) &&
         data.status in ['pending', 'reviewed', 'resolved'] &&
+        isTimestampValid(data.createdAt);
+    }
+
+    function isValidVerificationRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 40 &&
+        isOptString(data, 'category', 40) &&
+        isOptString(data, 'note', 400) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isTimestampValid(data.createdAt);
+    }
+
+    function isValidModerationLog(data) {
+      return data.adminId is string && data.adminId.size() >= 1 && data.adminId.size() <= 128 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 60 &&
+        data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 30 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        isOptString(data, 'reason', 240) &&
         isTimestampValid(data.createdAt);
     }
 
@@ -267,7 +361,7 @@ service cloud.firestore {
         incoming().role == 'user' &&
         incoming().verified == false &&
         incoming().keys().hasAll(['userId', 'username', 'displayName', 'privateAccount', 'verified', 'postsCount', 'followersCount', 'followingCount', 'role', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'username', 'displayName', 'bio', 'website', 'avatarUrl', 'privateAccount', 'verified', 'postsCount', 'followersCount', 'followingCount', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'username', 'displayName', 'bio', 'website', 'avatarUrl', 'accountType', 'category', 'pinnedPostIds', 'closeFriendsIds', 'suspended', 'verificationRequested', 'onlineVisible', 'lastActiveAt', 'privateAccount', 'verified', 'postsCount', 'followersCount', 'followingCount', 'role', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming());
 
       allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming()) && (
@@ -277,7 +371,8 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           incoming().role == existing().role &&
           incoming().verified == existing().verified &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'bio', 'website', 'avatarUrl', 'privateAccount', 'postsCount', 'updatedAt'])) ||
+          (!('suspended' in existing()) || incoming().suspended == existing().suspended) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'displayName', 'bio', 'website', 'avatarUrl', 'accountType', 'category', 'pinnedPostIds', 'closeFriendsIds', 'verificationRequested', 'onlineVisible', 'lastActiveAt', 'privateAccount', 'postsCount', 'updatedAt'])) ||
         (incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'followingCount', 'updatedAt']) &&
@@ -296,13 +391,21 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(settingId) && isOwner(userId) &&
           incoming().userId == request.auth.uid &&
           incoming().keys().hasAll(['userId', 'commentControl', 'messagePermission', 'pushLikes', 'pushComments', 'pushFollows', 'pushMessages', 'updatedAt']) &&
-          incoming().keys().hasOnly(['userId', 'email', 'commentControl', 'messagePermission', 'hiddenWords', 'blockedUserIds', 'mutedUserIds', 'restrictedUserIds', 'pushLikes', 'pushComments', 'pushFollows', 'pushMessages', 'updatedAt']) &&
           isValidPrivateSettings(incoming());
         allow update: if isValidId(userId) && isValidId(settingId) && isValidPrivateSettings(incoming()) &&
           isOwner(userId) &&
-          incoming().userId == existing().userId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'commentControl', 'messagePermission', 'hiddenWords', 'blockedUserIds', 'mutedUserIds', 'restrictedUserIds', 'pushLikes', 'pushComments', 'pushFollows', 'pushMessages', 'updatedAt']);
+          incoming().userId == existing().userId;
         allow delete: if isValidId(userId) && isValidId(settingId) && isOwner(userId);
+      }
+
+      // Owner-only login session history
+      match /sessions/{sessionId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidSession(incoming());
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId);
       }
 
       // Owner-only saved posts/reels
@@ -318,6 +421,18 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(userId) && isValidId(postId) && isOwner(userId);
       }
+
+      // Owner-only saved collections
+      match /collections/{collectionId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(collectionId) && isOwner(userId) &&
+          incoming().userId == request.auth.uid &&
+          isValidCollection(incoming());
+        allow update: if isValidId(userId) && isValidId(collectionId) && isOwner(userId) &&
+          incoming().userId == existing().userId &&
+          isValidCollection(incoming());
+        allow delete: if isValidId(userId) && isValidId(collectionId) && isOwner(userId);
+      }
     }
 
     // --- POSTS & REELS ---
@@ -330,7 +445,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(postId) &&
         incoming().userId == request.auth.uid &&
         incoming().keys().hasAll(['userId', 'authorUsername', 'authorDisplayName', 'authorVerified', 'mediaType', 'mediaUrls', 'caption', 'hashtags', 'visibility', 'likesCount', 'commentsCount', 'viewsCount', 'archived', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['userId', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl', 'authorVerified', 'mediaType', 'mediaUrls', 'caption', 'location', 'hashtags', 'audioTitle', 'filterName', 'visibility', 'likesCount', 'commentsCount', 'viewsCount', 'archived', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'authorUsername', 'authorDisplayName', 'authorAvatarUrl', 'authorVerified', 'mediaType', 'mediaUrls', 'caption', 'location', 'hashtags', 'mentionedUsernames', 'collaboratorUsername', 'audioTitle', 'filterName', 'visibility', 'likesCount', 'commentsCount', 'viewsCount', 'sharesCount', 'pinned', 'archived', 'createdAt', 'updatedAt']) &&
         isValidPost(incoming());
 
       allow update: if isSignedIn() && isValidId(postId) && isValidPost(incoming()) && (
@@ -338,11 +453,11 @@ service cloud.firestore {
         (existing().userId == request.auth.uid &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'location', 'hashtags', 'visibility', 'archived', 'filterName', 'audioTitle', 'updatedAt'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'location', 'hashtags', 'mentionedUsernames', 'collaboratorUsername', 'visibility', 'archived', 'pinned', 'filterName', 'audioTitle', 'updatedAt'])) ||
         (existing().visibility == 'public' &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'viewsCount', 'updatedAt']) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'commentsCount', 'viewsCount', 'sharesCount', 'updatedAt']) &&
           incoming().likesCount <= existing().likesCount + 1 &&
           incoming().likesCount >= existing().likesCount - 1 &&
           incoming().commentsCount <= existing().commentsCount + 1 &&
@@ -368,7 +483,7 @@ service cloud.firestore {
         allow delete: if isSignedIn() && isValidId(postId) && isValidId(likeUid) && request.auth.uid == likeUid;
       }
 
-      // Comments subcollection (denormalized postVisibility avoids get() in list)
+      // Comments subcollection
       match /comments/{commentId} {
         allow get: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
           (resource.data.postVisibility == 'public' || resource.data.userId == request.auth.uid || isAdmin());
@@ -378,14 +493,14 @@ service cloud.firestore {
           incoming().userId == request.auth.uid &&
           incoming().postId == postId &&
           incoming().keys().hasAll(['postId', 'postVisibility', 'userId', 'authorUsername', 'text', 'likesCount', 'createdAt']) &&
-          incoming().keys().hasOnly(['postId', 'postVisibility', 'userId', 'authorUsername', 'authorAvatarUrl', 'text', 'replyToCommentId', 'likesCount', 'createdAt']) &&
+          incoming().keys().hasOnly(['postId', 'postVisibility', 'userId', 'authorUsername', 'authorAvatarUrl', 'text', 'replyToCommentId', 'likedBy', 'likesCount', 'createdAt']) &&
           isValidComment(incoming());
         allow update: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
           isValidComment(incoming()) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           incoming().postId == existing().postId &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'likedBy']);
         allow delete: if isSignedIn() && isValidId(postId) && isValidId(commentId) &&
           (existing().userId == request.auth.uid || isAdmin());
       }
@@ -400,19 +515,17 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(storyId) &&
         incoming().userId == request.auth.uid &&
         incoming().keys().hasAll(['userId', 'authorUsername', 'mediaType', 'caption', 'visibility', 'viewCount', 'createdAt']) &&
-        incoming().keys().hasOnly(['userId', 'authorUsername', 'authorAvatarUrl', 'mediaType', 'mediaKey', 'caption', 'stickerText', 'backgroundHex', 'highlightTitle', 'visibility', 'viewCount', 'createdAt']) &&
         isValidStory(incoming());
       allow update: if isSignedIn() && isValidId(storyId) && isValidStory(incoming()) && (
         isAdmin() ||
         (existing().userId == request.auth.uid &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['highlightTitle', 'caption', 'stickerText'])) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['highlightTitle', 'caption', 'stickerText', 'archived'])) ||
         (existing().visibility == 'public' &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['viewCount']) &&
-          incoming().viewCount == existing().viewCount + 1)
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewCount', 'viewerIds', 'pollVotesA', 'pollVotesB']))
       );
       allow delete: if isSignedIn() && isValidId(storyId) && (existing().userId == request.auth.uid || isAdmin());
     }
@@ -446,12 +559,11 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(conversationId) &&
         (request.auth.uid in incoming().memberUids) &&
         incoming().keys().hasAll(['memberUids', 'groupChat', 'lastMessage', 'unreadBy', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['memberUids', 'participantNames', 'title', 'groupChat', 'lastMessage', 'unreadBy', 'typingBy', 'createdAt', 'updatedAt']) &&
         isValidConversation(incoming());
       allow update: if isSignedIn() && isValidId(conversationId) && isValidConversation(incoming()) &&
         (request.auth.uid in existing().memberUids) &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'unreadBy', 'title', 'typingBy', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'unreadBy', 'title', 'groupDescription', 'groupAvatarUrl', 'memberUids', 'participantNames', 'adminUids', 'pinnedMessageId', 'pinnedMessageText', 'typingBy', 'updatedAt']);
       allow delete: if isSignedIn() && isValidId(conversationId) &&
         (request.auth.uid in existing().memberUids || isAdmin());
 
@@ -464,7 +576,6 @@ service cloud.firestore {
           incoming().conversationId == conversationId &&
           (request.auth.uid in incoming().memberUids) &&
           incoming().keys().hasAll(['conversationId', 'senderId', 'senderUsername', 'memberUids', 'text', 'messageType', 'readBy', 'unsent', 'createdAt']) &&
-          incoming().keys().hasOnly(['conversationId', 'senderId', 'senderUsername', 'memberUids', 'text', 'messageType', 'mediaKey', 'replyToText', 'reactionEmoji', 'readBy', 'unsent', 'createdAt']) &&
           isValidMessage(incoming());
         allow update: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
           isValidMessage(incoming()) &&
@@ -472,8 +583,8 @@ service cloud.firestore {
           incoming().senderId == existing().senderId &&
           incoming().conversationId == existing().conversationId &&
           incoming().createdAt == existing().createdAt && (
-            (incoming().diff(existing()).affectedKeys().hasOnly(['reactionEmoji', 'readBy'])) ||
-            (existing().senderId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['unsent', 'text']))
+            (incoming().diff(existing()).affectedKeys().hasOnly(['reactionEmoji', 'readBy', 'pinned'])) ||
+            (existing().senderId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['unsent', 'text', 'edited']))
           );
         allow delete: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
           (existing().senderId == request.auth.uid || isAdmin());
@@ -488,7 +599,6 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidId(notificationId) &&
         incoming().actorId == request.auth.uid &&
         incoming().keys().hasAll(['recipientId', 'actorId', 'actorUsername', 'type', 'text', 'read', 'createdAt']) &&
-        incoming().keys().hasOnly(['recipientId', 'actorId', 'actorUsername', 'actorAvatarUrl', 'type', 'text', 'targetId', 'read', 'createdAt']) &&
         isValidNotification(incoming());
       allow update: if isSignedIn() && isValidId(notificationId) && isValidNotification(incoming()) &&
         existing().recipientId == request.auth.uid &&
@@ -543,13 +653,35 @@ service cloud.firestore {
         incoming().reporterId == request.auth.uid &&
         incoming().status == 'pending' &&
         incoming().keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt']) &&
-        incoming().keys().hasOnly(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt']) &&
         isValidReport(incoming());
       allow update: if isAdmin() && isValidId(reportId) && isValidReport(incoming()) &&
         incoming().reporterId == existing().reporterId &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status']);
       allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // --- VERIFICATION REQUESTS ---
+    match /verificationRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) &&
+        (resource.data.userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        isValidVerificationRequest(incoming());
+      allow update: if isAdmin() && isValidId(requestId) && isValidVerificationRequest(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(requestId);
+    }
+
+    // --- MODERATION AUDIT LOGS ---
+    match /moderationLogs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) &&
+        incoming().adminId == request.auth.uid &&
+        isValidModerationLog(incoming());
+      allow update, delete: if false;
     }
 
     // --- CALLS (real-time voice & video signaling between two participants) ---
@@ -596,7 +728,6 @@ service cloud.firestore {
         incoming().status == 'ringing' &&
         (request.auth.uid in incoming().memberUids) &&
         incoming().keys().hasAll(['callerId', 'callerUsername', 'calleeId', 'calleeUsername', 'memberUids', 'callType', 'status', 'callerMuted', 'calleeMuted', 'callerCameraOn', 'calleeCameraOn', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['callerId', 'callerUsername', 'calleeId', 'calleeUsername', 'conversationId', 'memberUids', 'callType', 'status', 'callerMuted', 'calleeMuted', 'callerCameraOn', 'calleeCameraOn', 'offerSdp', 'answerSdp', 'answeredAt', 'endedAt', 'createdAt', 'updatedAt']) &&
         isValidCall(incoming());
       allow update: if isSignedIn() && isValidId(callId) &&
         (request.auth.uid in existing().memberUids) &&
@@ -617,7 +748,6 @@ service cloud.firestore {
           incoming().senderId == request.auth.uid &&
           (request.auth.uid in incoming().memberUids) &&
           incoming().keys().hasAll(['senderId', 'memberUids', 'candidate', 'sdpMLineIndex', 'createdAt']) &&
-          incoming().keys().hasOnly(['senderId', 'memberUids', 'candidate', 'sdpMid', 'sdpMLineIndex', 'createdAt']) &&
           isValidIceCandidate(incoming());
         allow update: if false;
         allow delete: if isSignedIn() && isValidId(callId) && isValidId(candidateId) &&

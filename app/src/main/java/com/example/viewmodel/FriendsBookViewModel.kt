@@ -38,10 +38,54 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import com.example.data.CreatorAnalyticsSummary
+import com.example.data.FriendsBookValidators
+import com.example.data.LoginSession
+import com.example.data.ModerationLog
+import com.example.data.SavedCollection
+import com.example.data.VerificationRequest
+import com.example.data.addMemberToGroup
+import com.example.data.archiveStory
+import com.example.data.buildUserDataExportJson
+import com.example.data.changeFriendsPassword
+import com.example.data.createGroupConversation
+import com.example.data.createSavedCollection
+import com.example.data.createStoryRich
+import com.example.data.deleteFollowEdge
 import com.example.data.deleteFriendsAccount
+import com.example.data.deleteLoginSession
+import com.example.data.deleteSavedCollection
+import com.example.data.deleteStory
+import com.example.data.editMessageText
+import com.example.data.editPost
+import com.example.data.forwardMessageToConversation
+import com.example.data.incrementShareCount
+import com.example.data.observeLoginSessions
+import com.example.data.observeModerationLogs
+import com.example.data.observeMyFollowers
+import com.example.data.observeMyStories
+import com.example.data.observeSavedCollections
+import com.example.data.observeVerificationRequests
+import com.example.data.pinMessage
+import com.example.data.recordLoginSession
+import com.example.data.recordStoryView
 import com.example.data.reloadFriendsAccount
+import com.example.data.removeMemberFromGroup
+import com.example.data.renameSavedCollection
 import com.example.data.resendFriendsVerificationEmail
+import com.example.data.reviewVerificationRequest
 import com.example.data.sendFriendsPasswordReset
+import com.example.data.sendSharedContentMessage
+import com.example.data.setUserSuspended
+import com.example.data.submitVerificationRequest
+import com.example.data.toggleCloseFriend
+import com.example.data.toggleCommentLike
+import com.example.data.togglePinPost
+import com.example.data.togglePostInCollection
+import com.example.data.updateAccountTypeAndCategory
+import com.example.data.updateGroupDetails
+import com.example.data.updateOnlinePresence
+import com.example.data.voteStoryPoll
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import java.util.concurrent.atomic.AtomicBoolean
@@ -237,7 +281,43 @@ class FriendsBookViewModel(
 
     private val _adminReports = MutableStateFlow<List<Report>>(emptyList())
     val adminReports: StateFlow<List<Report>> = _adminReports.asStateFlow()
+    private val _verificationRequests = MutableStateFlow<List<VerificationRequest>>(emptyList())
+    val verificationRequests: StateFlow<List<VerificationRequest>> = _verificationRequests.asStateFlow()
+    private val _moderationLogs = MutableStateFlow<List<ModerationLog>>(emptyList())
+    val moderationLogs: StateFlow<List<ModerationLog>> = _moderationLogs.asStateFlow()
     private val adminReportsStarted = AtomicBoolean(false)
+
+    val savedCollections: StateFlow<List<SavedCollection>> =
+        repository.observeSavedCollections(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val loginSessions: StateFlow<List<LoginSession>> =
+        repository.observeLoginSessions(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myFollowers: StateFlow<List<Follow>> =
+        repository.observeMyFollowers(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myAllStories: StateFlow<List<Story>> =
+        repository.observeMyStories(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     private fun startAdminReportsIfEligible() {
         if (!_isVerifiedAdminState.value) return
@@ -252,6 +332,22 @@ class FriendsBookViewModel(
                     emit(emptyList())
                 }
                 .collect { reports -> _adminReports.value = reports }
+        }
+        viewModelScope.launch {
+            repository.observeVerificationRequests(uid)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+                .collect { list -> _verificationRequests.value = list }
+        }
+        viewModelScope.launch {
+            repository.observeModerationLogs(uid)
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    emit(emptyList())
+                }
+                .collect { logs -> _moderationLogs.value = logs }
         }
     }
 
@@ -318,12 +414,16 @@ class FriendsBookViewModel(
     private val _aiSearchIdeasState = MutableStateFlow<AiUiState<List<String>>>(AiUiState.Idle)
     val aiSearchIdeasState: StateFlow<AiUiState<List<String>>> = _aiSearchIdeasState.asStateFlow()
 
+    private val changePasswordGuard = AtomicBoolean(false)
+
     init {
         startAdminReportsIfEligible()
         viewModelScope.launch {
             repository.ensureUserProfile(preferredUsername = preferredUsername).onFailure { e ->
                 _statusMessage.value = e.localizedMessage ?: "Could not initialize profile."
             }
+            repository.recordLoginSession("session_start")
+            repository.updateOnlinePresence(visible = true)
         }
     }
 
@@ -955,4 +1055,335 @@ class FriendsBookViewModel(
         _aiRewriteState.value = AiUiState.Idle
         _aiHashtagsState.value = AiUiState.Idle
     }
+
+    // --- FRIENDSBOOK 2.0 ACTIONS ---
+
+    fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        changeFriendsPassword(
+            currentPassword = currentPassword,
+            newPassword = newPassword,
+            confirmPassword = confirmPassword,
+            scope = viewModelScope,
+            onSuccess = {
+                _statusMessage.value = "Password updated"
+                onSuccess()
+            },
+            onError = onError,
+            inFlightGuard = changePasswordGuard
+        )
+    }
+
+    fun deleteLoginSession(sessionId: String) {
+        viewModelScope.launch { repository.deleteLoginSession(sessionId) }
+    }
+
+    fun updateAccountTypeAndCategory(accountType: String, category: String) {
+        viewModelScope.launch {
+            repository.updateAccountTypeAndCategory(accountType, category)
+                .onSuccess { _statusMessage.value = "Account settings updated" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't update account type." }
+        }
+    }
+
+    fun submitVerificationRequest(category: String, note: String) {
+        viewModelScope.launch {
+            repository.submitVerificationRequest(activeProfile(), category, note)
+                .onSuccess { _statusMessage.value = "Verification request submitted" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't submit request." }
+        }
+    }
+
+    fun reviewVerificationRequest(request: VerificationRequest, approve: Boolean) {
+        viewModelScope.launch {
+            repository.reviewVerificationRequest(request, approve)
+                .onSuccess { _statusMessage.value = if (approve) "User verified" else "Request rejected" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't review request." }
+        }
+    }
+
+    fun setUserSuspended(targetUid: String, suspended: Boolean, reason: String) {
+        viewModelScope.launch {
+            repository.setUserSuspended(targetUid, suspended, reason)
+                .onSuccess { _statusMessage.value = if (suspended) "Account suspended" else "Account restored" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't update account status." }
+        }
+    }
+
+    fun editPost(postId: String, caption: String, location: String, hashtags: List<String>, collaborator: String = "") {
+        viewModelScope.launch {
+            repository.editPost(postId, caption, location, hashtags, collaborator)
+                .onSuccess { _statusMessage.value = "Post updated" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't edit post." }
+        }
+    }
+
+    fun togglePinPost(postId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            repository.togglePinPost(postId, pinned)
+                .onSuccess { _statusMessage.value = if (pinned) "Post pinned" else "Post unpinned" }
+        }
+    }
+
+    fun incrementShareCount(postId: String) {
+        viewModelScope.launch { repository.incrementShareCount(postId) }
+    }
+
+    fun toggleCommentLike(postId: String, comment: Comment) {
+        viewModelScope.launch {
+            repository.toggleCommentLike(postId, comment, uid in comment.likedBy)
+        }
+    }
+
+    fun hidePost(postId: String) {
+        val next = (privateSettings.value.hiddenPostIds + postId).distinct()
+        updatePrivateSettings(mapOf("hiddenPostIds" to next))
+        _statusMessage.value = "Post hidden from your feed"
+    }
+
+    fun markNotInterested(postId: String) {
+        val next = (privateSettings.value.notInterestedPostIds + postId).distinct()
+        updatePrivateSettings(mapOf("notInterestedPostIds" to next))
+        _statusMessage.value = "We'll show fewer posts like this"
+    }
+
+    fun toggleSaveAudio(audioTitle: String) {
+        if (audioTitle.isBlank()) return
+        val current = privateSettings.value.savedAudioTitles
+        val next = if (audioTitle in current) current - audioTitle else current + audioTitle
+        updatePrivateSettings(mapOf("savedAudioTitles" to next))
+        _statusMessage.value = if (audioTitle in current) "Audio removed from saved" else "Audio saved"
+    }
+
+    fun recordReelViewed(reelId: String) {
+        val current = privateSettings.value.recentlyViewedReelIds
+        if (current.firstOrNull() == reelId) return
+        val next = (listOf(reelId) + current.filterNot { it == reelId }).take(50)
+        updatePrivateSettings(mapOf("recentlyViewedReelIds" to next))
+    }
+
+    fun toggleBlockUser(targetUid: String) {
+        val current = privateSettings.value.blockedUserIds
+        val next = if (targetUid in current) current - targetUid else current + targetUid
+        updatePrivateSettings(mapOf("blockedUserIds" to next))
+        _statusMessage.value = if (targetUid in current) "User unblocked" else "User blocked"
+    }
+
+    fun toggleRestrictUser(targetUid: String) {
+        val current = privateSettings.value.restrictedUserIds
+        val next = if (targetUid in current) current - targetUid else current + targetUid
+        updatePrivateSettings(mapOf("restrictedUserIds" to next))
+        _statusMessage.value = if (targetUid in current) "User unrestricted" else "User restricted"
+    }
+
+    fun toggleMuteUser(targetUid: String) {
+        val current = privateSettings.value.mutedUserIds
+        val next = if (targetUid in current) current - targetUid else current + targetUid
+        updatePrivateSettings(mapOf("mutedUserIds" to next))
+        _statusMessage.value = if (targetUid in current) "User unmuted" else "User muted"
+    }
+
+    fun toggleCloseFriend(targetUid: String) {
+        val current = activeProfile().closeFriendsIds
+        viewModelScope.launch {
+            repository.toggleCloseFriend(targetUid, targetUid !in current)
+                .onSuccess {
+                    _statusMessage.value = if (targetUid in current) "Removed from Close Friends" else "Added to Close Friends"
+                }
+        }
+    }
+
+    fun createSavedCollection(name: String) {
+        viewModelScope.launch {
+            repository.createSavedCollection(name)
+                .onSuccess { _statusMessage.value = "Collection created" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't create collection." }
+        }
+    }
+
+    fun renameSavedCollection(collectionId: String, name: String) {
+        viewModelScope.launch {
+            repository.renameSavedCollection(collectionId, name)
+                .onSuccess { _statusMessage.value = "Collection renamed" }
+        }
+    }
+
+    fun deleteSavedCollection(collectionId: String) {
+        viewModelScope.launch {
+            repository.deleteSavedCollection(collectionId)
+                .onSuccess { _statusMessage.value = "Collection deleted" }
+        }
+    }
+
+    fun togglePostInCollection(collectionId: String, postId: String, add: Boolean) {
+        viewModelScope.launch {
+            repository.togglePostInCollection(collectionId, postId, add)
+                .onSuccess { _statusMessage.value = if (add) "Added to collection" else "Removed from collection" }
+        }
+    }
+
+    fun removeFollowEdge(followId: String) {
+        viewModelScope.launch {
+            repository.deleteFollowEdge(followId)
+                .onSuccess { _statusMessage.value = "Connection removed" }
+        }
+    }
+
+    fun publishStoryRich(
+        mediaType: String,
+        mediaKey: String,
+        caption: String,
+        stickerText: String,
+        backgroundHex: String,
+        highlightTitle: String,
+        visibility: String,
+        pollQuestion: String = "",
+        pollOptionA: String = "",
+        pollOptionB: String = "",
+        questionPrompt: String = "",
+        mentionUsername: String = "",
+        linkUrl: String = "",
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.createStoryRich(
+                actor = activeProfile(),
+                mediaType = mediaType,
+                mediaKey = mediaKey,
+                caption = caption,
+                stickerText = stickerText,
+                backgroundHex = backgroundHex,
+                highlightTitle = highlightTitle,
+                visibility = visibility,
+                pollQuestion = pollQuestion,
+                pollOptionA = pollOptionA,
+                pollOptionB = pollOptionB,
+                questionPrompt = questionPrompt,
+                mentionUsername = mentionUsername,
+                linkUrl = linkUrl
+            ).onSuccess {
+                _statusMessage.value = "Added to your story!"
+                onComplete()
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "Couldn't publish story."
+            }
+        }
+    }
+
+    fun recordStoryView(story: Story) {
+        markStorySeen(story.id)
+        viewModelScope.launch { repository.recordStoryView(story) }
+    }
+
+    fun voteStoryPoll(storyId: String, voteA: Boolean) {
+        viewModelScope.launch { repository.voteStoryPoll(storyId, voteA) }
+    }
+
+    fun archiveStory(storyId: String, archived: Boolean) {
+        viewModelScope.launch {
+            repository.archiveStory(storyId, archived)
+                .onSuccess { _statusMessage.value = if (archived) "Story archived" else "Story restored" }
+        }
+    }
+
+    fun deleteStory(storyId: String) {
+        viewModelScope.launch {
+            repository.deleteStory(storyId)
+                .onSuccess { _statusMessage.value = "Story deleted" }
+        }
+    }
+
+    fun createGroupChat(title: String, description: String, members: List<UserProfile>, onOpened: (String) -> Unit) {
+        viewModelScope.launch {
+            repository.createGroupConversation(activeProfile(), title, description, members)
+                .onSuccess { id ->
+                    _statusMessage.value = "Group created"
+                    onOpened(id)
+                }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't create group." }
+        }
+    }
+
+    fun updateGroupDetails(conversationId: String, title: String, description: String) {
+        viewModelScope.launch {
+            repository.updateGroupDetails(conversationId, title, description)
+                .onSuccess { _statusMessage.value = "Group updated" }
+        }
+    }
+
+    fun addMemberToGroup(conversation: Conversation, member: UserProfile) {
+        viewModelScope.launch {
+            repository.addMemberToGroup(conversation, member)
+                .onSuccess { _statusMessage.value = "@${member.username} added" }
+        }
+    }
+
+    fun removeMemberFromGroup(conversation: Conversation, memberUid: String) {
+        viewModelScope.launch {
+            repository.removeMemberFromGroup(conversation, memberUid)
+                .onSuccess { _statusMessage.value = "Member removed" }
+        }
+    }
+
+    fun editMessage(conversationId: String, messageId: String, newText: String) {
+        viewModelScope.launch {
+            repository.editMessageText(conversationId, messageId, newText)
+                .onSuccess { _statusMessage.value = "Message edited" }
+        }
+    }
+
+    fun pinMessage(conversationId: String, message: ChatMessage?) {
+        viewModelScope.launch {
+            repository.pinMessage(conversationId, message)
+                .onSuccess { _statusMessage.value = if (message != null) "Message pinned" else "Message unpinned" }
+        }
+    }
+
+    fun forwardMessage(target: Conversation, source: ChatMessage) {
+        viewModelScope.launch {
+            repository.forwardMessageToConversation(target, activeProfile(), source)
+                .onSuccess { _statusMessage.value = "Message forwarded" }
+        }
+    }
+
+    fun sharePostToChat(conversation: Conversation, post: Post) {
+        viewModelScope.launch {
+            repository.sendSharedContentMessage(
+                conversation = conversation,
+                actor = activeProfile(),
+                messageType = if (post.mediaType == "reel") "reel_share" else "post_share",
+                targetId = post.id,
+                label = "Shared @${post.authorUsername}'s ${post.mediaType}: ${post.caption.take(80)}",
+                mediaKey = post.mediaUrls.firstOrNull().orEmpty()
+            ).onSuccess {
+                repository.incrementShareCount(post.id)
+                _statusMessage.value = "Sent in chat"
+            }
+        }
+    }
+
+    fun toggleConversationFlag(conversationId: String, flagField: String) {
+        val current = when (flagField) {
+            "archivedConversationIds" -> privateSettings.value.archivedConversationIds
+            "mutedConversationIds" -> privateSettings.value.mutedConversationIds
+            else -> privateSettings.value.pinnedConversationIds
+        }
+        val next = if (conversationId in current) current - conversationId else current + conversationId
+        updatePrivateSettings(mapOf(flagField to next))
+    }
+
+    fun exportMyDataJson(): String = buildUserDataExportJson(
+        profile = (currentUserProfile.value as? UiState.Success)?.data,
+        settings = privateSettings.value,
+        myPosts = (myPosts.value as? UiState.Success)?.data ?: emptyList(),
+        savedPosts = savedPosts.value,
+        collections = savedCollections.value,
+        follows = myFollows.value,
+        notifications = notifications.value
+    )
 }

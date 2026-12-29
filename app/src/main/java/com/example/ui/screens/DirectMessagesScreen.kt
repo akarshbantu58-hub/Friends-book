@@ -50,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CallMissed
@@ -59,12 +60,18 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -148,6 +155,7 @@ fun DirectMessagesScreen(
     val profiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val myFollows by viewModel.myFollows.collectAsStateWithLifecycle()
     val currentProfileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
+    val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
     val currentProfile = (currentProfileState as? UiState.Success)?.data
 
     val followedIds = remember(myFollows) {
@@ -158,6 +166,7 @@ fun DirectMessagesScreen(
     var acceptedRequestIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var showNewChatDialog by remember { mutableStateOf(false) }
+    var showNewGroupDialog by remember { mutableStateOf(false) }
 
     val selectedConversation = conversations.firstOrNull { it.id == selectedConvId }
 
@@ -192,6 +201,10 @@ fun DirectMessagesScreen(
                     profiles = profiles,
                     followedIds = followedIds,
                     acceptedRequestIds = acceptedRequestIds,
+                    archivedIds = privateSettings.archivedConversationIds.toSet(),
+                    mutedIds = privateSettings.mutedConversationIds.toSet(),
+                    pinnedIds = privateSettings.pinnedConversationIds.toSet(),
+                    showOnlineStatus = privateSettings.showOnlineStatus,
                     selectedConvId = selectedConversation?.id,
                     myUid = viewModel.uid,
                     showBackArrow = showBackArrow,
@@ -200,6 +213,10 @@ fun DirectMessagesScreen(
                     onSelectConversation = { selectedConvId = it },
                     onOpenNoteDialog = { showNoteDialog = true },
                     onOpenNewChatDialog = { showNewChatDialog = true },
+                    onOpenNewGroupDialog = { showNewGroupDialog = true },
+                    onToggleArchive = { viewModel.toggleConversationFlag(it, "archivedConversationIds") },
+                    onToggleMute = { viewModel.toggleConversationFlag(it, "mutedConversationIds") },
+                    onTogglePin = { viewModel.toggleConversationFlag(it, "pinnedConversationIds") },
                     onDeleteConversation = { convId ->
                         viewModel.deleteConversation(convId)
                         if (selectedConvId == convId) selectedConvId = null
@@ -234,6 +251,7 @@ fun DirectMessagesScreen(
                             activeConv.id !in acceptedRequestIds
                         ChatThreadView(
                             conversation = activeConv,
+                            allConversations = conversations,
                             profiles = profiles,
                             viewModel = viewModel,
                             isPendingRequest = isRequest,
@@ -269,6 +287,7 @@ fun DirectMessagesScreen(
                     selectedConversation.id !in acceptedRequestIds
                 ChatThreadView(
                     conversation = selectedConversation,
+                    allConversations = conversations,
                     profiles = profiles,
                     viewModel = viewModel,
                     isPendingRequest = isRequest,
@@ -288,6 +307,10 @@ fun DirectMessagesScreen(
                     profiles = profiles,
                     followedIds = followedIds,
                     acceptedRequestIds = acceptedRequestIds,
+                    archivedIds = privateSettings.archivedConversationIds.toSet(),
+                    mutedIds = privateSettings.mutedConversationIds.toSet(),
+                    pinnedIds = privateSettings.pinnedConversationIds.toSet(),
+                    showOnlineStatus = privateSettings.showOnlineStatus,
                     selectedConvId = null,
                     myUid = viewModel.uid,
                     showBackArrow = showBackArrow,
@@ -296,6 +319,10 @@ fun DirectMessagesScreen(
                     onSelectConversation = { selectedConvId = it },
                     onOpenNoteDialog = { showNoteDialog = true },
                     onOpenNewChatDialog = { showNewChatDialog = true },
+                    onOpenNewGroupDialog = { showNewGroupDialog = true },
+                    onToggleArchive = { viewModel.toggleConversationFlag(it, "archivedConversationIds") },
+                    onToggleMute = { viewModel.toggleConversationFlag(it, "mutedConversationIds") },
+                    onTogglePin = { viewModel.toggleConversationFlag(it, "pinnedConversationIds") },
                     onDeleteConversation = { viewModel.deleteConversation(it) },
                     onStartConversation = { target ->
                         viewModel.startConversation(target) { id ->
@@ -415,6 +442,87 @@ fun DirectMessagesScreen(
             }
         )
     }
+
+    if (showNewGroupDialog) {
+        var groupTitle by remember { mutableStateOf("") }
+        var groupDesc by remember { mutableStateOf("") }
+        var selectedUids by remember { mutableStateOf<Set<String>>(emptySet()) }
+        val candidates = remember(profiles, viewModel.uid) {
+            profiles.filter { it.userId != viewModel.uid }
+        }
+        AlertDialog(
+            onDismissRequest = { showNewGroupDialog = false },
+            title = { Text("New Group Chat") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = groupTitle,
+                        onValueChange = { if (it.length <= 50) groupTitle = it },
+                        label = { Text("Group name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = groupDesc,
+                        onValueChange = { if (it.length <= 120) groupDesc = it },
+                        label = { Text("Description (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        "Select members (${selectedUids.size} selected)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyColumn(
+                        modifier = Modifier.height(200.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(candidates, key = { it.userId }) { user ->
+                            val checked = user.userId in selectedUids
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        selectedUids = if (checked) selectedUids - user.userId else selectedUids + user.userId
+                                    }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedUids = if (it) selectedUids + user.userId else selectedUids - user.userId
+                                    }
+                                )
+                                StoryAvatar(user.avatarUrl, user.username, 34.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("@${user.username}", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = groupTitle.isNotBlank() && selectedUids.isNotEmpty(),
+                    onClick = {
+                        val members = candidates.filter { it.userId in selectedUids }
+                        viewModel.createGroupChat(groupTitle.trim(), groupDesc.trim(), members) { id ->
+                            selectedConvId = id
+                            showNewGroupDialog = false
+                        }
+                    }
+                ) {
+                    Text("Create Group", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewGroupDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -425,6 +533,10 @@ private fun InboxPane(
     profiles: List<UserProfile>,
     followedIds: Set<String>,
     acceptedRequestIds: Set<String>,
+    archivedIds: Set<String>,
+    mutedIds: Set<String>,
+    pinnedIds: Set<String>,
+    showOnlineStatus: Boolean,
     selectedConvId: String?,
     myUid: String,
     showBackArrow: Boolean,
@@ -433,30 +545,48 @@ private fun InboxPane(
     onSelectConversation: (String) -> Unit,
     onOpenNoteDialog: () -> Unit,
     onOpenNewChatDialog: () -> Unit,
+    onOpenNewGroupDialog: () -> Unit,
+    onToggleArchive: (String) -> Unit,
+    onToggleMute: (String) -> Unit,
+    onTogglePin: (String) -> Unit,
     onDeleteConversation: (String) -> Unit,
     onStartConversation: (UserProfile) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Primary, 1 = Requests
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Primary, 1 = Requests, 2 = Archived
     var searchQuery by remember { mutableStateOf("") }
 
-    val (requestConvs, primaryConvs) = remember(conversations, followedIds, acceptedRequestIds, myUid) {
-        conversations.partition { conv ->
+    val (archivedConvs, activeConvs) = remember(conversations, archivedIds) {
+        conversations.partition { it.id in archivedIds }
+    }
+
+    val (requestConvs, primaryConvs) = remember(activeConvs, followedIds, acceptedRequestIds, myUid, pinnedIds) {
+        val (reqs, prims) = activeConvs.partition { conv ->
             val partnerUid = conv.memberUids.firstOrNull { it != myUid }.orEmpty()
-            conv.memberUids.size == 2 &&
+            !conv.groupChat && conv.memberUids.size == 2 &&
                 partnerUid !in followedIds &&
                 myUid in conv.unreadBy &&
                 conv.id !in acceptedRequestIds
         }
+        val sortedPrims = prims.sortedWith(
+            compareByDescending<Conversation> { it.id in pinnedIds }
+                .thenByDescending { it.updatedAt?.seconds ?: 0L }
+        )
+        reqs to sortedPrims
     }
 
-    val displayedConvs = remember(selectedTab, primaryConvs, requestConvs, searchQuery, myUid) {
-        val base = if (selectedTab == 0) primaryConvs else requestConvs
+    val displayedConvs = remember(selectedTab, primaryConvs, requestConvs, archivedConvs, searchQuery, myUid) {
+        val base = when (selectedTab) {
+            1 -> requestConvs
+            2 -> archivedConvs
+            else -> primaryConvs
+        }
         val q = searchQuery.trim()
         if (q.isBlank()) base
         else base.filter { conv ->
-            val partnerName = conv.participantNames.entries.firstOrNull { it.key != myUid }?.value
-                ?: conv.title
+            val partnerName = if (conv.groupChat) conv.title else {
+                conv.participantNames.entries.firstOrNull { it.key != myUid }?.value ?: conv.title
+            }
             partnerName.contains(q, ignoreCase = true) || conv.lastMessage.contains(q, ignoreCase = true)
         }
     }
@@ -481,6 +611,9 @@ private fun InboxPane(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(onClick = onOpenNewGroupDialog, modifier = Modifier.testTag("dm_new_group_button")) {
+                Icon(Icons.Outlined.GroupAdd, contentDescription = "New group chat")
+            }
             IconButton(onClick = onOpenNewChatDialog, modifier = Modifier.testTag("dm_new_chat_button")) {
                 Icon(Icons.Outlined.Edit, contentDescription = "New message")
             }
@@ -566,10 +699,13 @@ private fun InboxPane(
                         onClick = { selectedTab = 1 },
                         modifier = Modifier.testTag("dm_tab_requests")
                     )
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onOpenNewChatDialog) {
-                        Text("New chat", color = MaterialTheme.colorScheme.primary)
-                    }
+                    InboxTabPill(
+                        label = "Archived",
+                        count = archivedConvs.size,
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        modifier = Modifier.testTag("dm_tab_archived")
+                    )
                 }
             }
 
@@ -577,11 +713,15 @@ private fun InboxPane(
                 item(key = "dm_empty") {
                     EmptyStateView(
                         icon = Icons.Outlined.ChatBubbleOutline,
-                        title = if (selectedTab == 0) "Your inbox is quiet" else "No message requests",
-                        subtitle = if (selectedTab == 0) {
-                            "Share a note or start a real-time chat or call with someone on FriendsBook."
-                        } else {
-                            "Messages from people you don't follow yet will show up here."
+                        title = when (selectedTab) {
+                            1 -> "No message requests"
+                            2 -> "No archived chats"
+                            else -> "Your inbox is quiet"
+                        },
+                        subtitle = when (selectedTab) {
+                            1 -> "Messages from people you don't follow yet will show up here."
+                            2 -> "Archive any chat from its options menu to tuck it away here."
+                            else -> "Share a note or start a real-time chat, group, or call with someone on FriendsBook."
                         },
                         actionLabel = if (selectedTab == 0) "Start a Chat" else null,
                         onAction = if (selectedTab == 0) onOpenNewChatDialog else null
@@ -591,12 +731,19 @@ private fun InboxPane(
                 items(displayedConvs, key = { it.id }) { conv ->
                     val unread = myUid in conv.unreadBy
                     val isSelected = selectedConvId == conv.id
+                    val isPinned = conv.id in pinnedIds
+                    val isMuted = conv.id in mutedIds
+                    val isArchived = conv.id in archivedIds
                     val partnerEntry = conv.participantNames.entries.firstOrNull { it.key != myUid }
                     val partnerUid = partnerEntry?.key ?: conv.memberUids.firstOrNull { it != myUid }.orEmpty()
-                    val partnerAvatar = profiles.firstOrNull { it.userId == partnerUid }?.avatarUrl.orEmpty()
-                    val displayName = partnerEntry?.value ?: conv.title.ifBlank { "Conversation" }
-                    val isPartnerTyping = conv.typingBy[partnerUid] == true
+                    val partnerProfile = profiles.firstOrNull { it.userId == partnerUid }
+                    val partnerAvatar = if (conv.groupChat) conv.groupAvatarUrl else partnerProfile?.avatarUrl.orEmpty()
+                    val displayName = if (conv.groupChat) conv.title.ifBlank { "Group (${conv.memberUids.size})" }
+                        else partnerEntry?.value ?: conv.title.ifBlank { "Conversation" }
+                    val isPartnerTyping = !conv.groupChat && conv.typingBy[partnerUid] == true
+                    val isPartnerOnline = showOnlineStatus && !conv.groupChat && (partnerProfile?.onlineVisible == true)
                     val isMissedCall = conv.lastMessage.startsWith("Missed", ignoreCase = true)
+                    var convMenuOpen by remember { mutableStateOf(false) }
 
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -623,7 +770,7 @@ private fun InboxPane(
                                     username = displayName,
                                     size = 52.dp
                                 )
-                                if (isPartnerTyping) {
+                                if (isPartnerTyping || isPartnerOnline) {
                                     Box(
                                         modifier = Modifier
                                             .size(13.dp)
@@ -635,14 +782,26 @@ private fun InboxPane(
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = displayName,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = if (unread || isSelected) FontWeight.Bold else FontWeight.SemiBold
-                                    ),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleSmall.copy(
+                                            fontWeight = if (unread || isSelected) FontWeight.Bold else FontWeight.SemiBold
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (isPinned) {
+                                        Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = FriendsBookColors.Accent, modifier = Modifier.size(13.dp))
+                                    }
+                                    if (isMuted) {
+                                        Icon(Icons.Outlined.NotificationsOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
+                                    }
+                                }
                                 Text(
                                     text = if (isPartnerTyping) {
                                         "typing..."
@@ -663,23 +822,40 @@ private fun InboxPane(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            if (selectedTab == 1) {
-                                IconButton(onClick = { onDeleteConversation(conv.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteOutline,
-                                        contentDescription = "Delete request",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else if (unread) {
-                                Spacer(Modifier.width(8.dp))
+                            if (unread && selectedTab != 1) {
                                 Box(
                                     modifier = Modifier
                                         .size(10.dp)
                                         .clip(CircleShape)
                                         .background(FriendsBookColors.Accent)
                                 )
+                            }
+                            Box {
+                                IconButton(onClick = { convMenuOpen = true }) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "Conversation actions", modifier = Modifier.size(18.dp))
+                                }
+                                DropdownMenu(expanded = convMenuOpen, onDismissRequest = { convMenuOpen = false }) {
+                                    DropdownMenuItem(
+                                        text = { Text(if (isPinned) "Unpin" else "Pin chat") },
+                                        leadingIcon = { Icon(Icons.Outlined.PushPin, null) },
+                                        onClick = { convMenuOpen = false; onTogglePin(conv.id) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (isMuted) "Unmute" else "Mute") },
+                                        leadingIcon = { Icon(Icons.Outlined.NotificationsOff, null) },
+                                        onClick = { convMenuOpen = false; onToggleMute(conv.id) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (isArchived) "Unarchive" else "Archive") },
+                                        leadingIcon = { Icon(Icons.Outlined.Archive, null) },
+                                        onClick = { convMenuOpen = false; onToggleArchive(conv.id) }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                        leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
+                                        onClick = { convMenuOpen = false; onDeleteConversation(conv.id) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -778,6 +954,7 @@ private fun NoteBubbleItem(
 @Composable
 private fun ChatThreadView(
     conversation: Conversation,
+    allConversations: List<Conversation>,
     profiles: List<UserProfile>,
     viewModel: FriendsBookViewModel,
     isPendingRequest: Boolean,
@@ -790,6 +967,7 @@ private fun ChatThreadView(
     val messages by remember(conversation.id) { viewModel.observeMessages(conversation.id) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val aiReplies by viewModel.aiRepliesState.collectAsStateWithLifecycle()
+    val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
 
     var input by remember { mutableStateOf("") }
     var replyToText by remember { mutableStateOf<String?>(null) }
@@ -797,6 +975,12 @@ private fun ChatThreadView(
     var fullscreenImageKey by remember { mutableStateOf<String?>(null) }
     var headerMenuOpen by remember { mutableStateOf(false) }
     var cameraNotice by remember { mutableStateOf<String?>(null) }
+    var showSearchBar by remember { mutableStateOf(false) }
+    var threadQuery by remember { mutableStateOf("") }
+    var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var editMessageText by remember { mutableStateOf("") }
+    var forwardingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var showGroupInfoDialog by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -805,15 +989,38 @@ private fun ChatThreadView(
     val partnerEntry = conversation.participantNames.entries.firstOrNull { it.key != viewModel.uid }
     val partnerUid = partnerEntry?.key ?: conversation.memberUids.firstOrNull { it != viewModel.uid }.orEmpty()
     val partnerProfile = profiles.firstOrNull { it.userId == partnerUid }
-    val partnerName = partnerEntry?.value ?: partnerProfile?.username ?: conversation.title.ifBlank { "Chat" }
-    val partnerAvatar = partnerProfile?.avatarUrl.orEmpty()
-    val isPartnerTyping = conversation.typingBy[partnerUid] == true
+    val partnerName = if (conversation.groupChat) conversation.title.ifBlank { "Group Chat" }
+        else partnerEntry?.value ?: partnerProfile?.username ?: conversation.title.ifBlank { "Chat" }
+    val partnerAvatar = if (conversation.groupChat) conversation.groupAvatarUrl else partnerProfile?.avatarUrl.orEmpty()
+    val isPartnerTyping = !conversation.groupChat && conversation.typingBy[partnerUid] == true
+    val isPartnerOnline = privateSettings.showOnlineStatus && !conversation.groupChat && (partnerProfile?.onlineVisible == true)
     val isDark = isDarkSurface()
 
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         )
+    }
+    var hasAudioPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAudioPermission = granted
+        cameraNotice = if (granted) {
+            "Microphone ready. Enable Firebase Storage in Console to upload recorded voice notes."
+        } else {
+            "Microphone permission needed for voice notes."
+        }
+    }
+
+    val visibleMessages = remember(messages, threadQuery) {
+        val q = threadQuery.trim()
+        if (q.isBlank()) messages
+        else messages.filter { it.text.contains(q, ignoreCase = true) || it.senderUsername.contains(q, ignoreCase = true) }
     }
 
     val lastOutgoingIndex = remember(messages, viewModel.uid) {
@@ -951,10 +1158,20 @@ private fun ChatThreadView(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isPartnerTyping) "typing..." else "Active in chat",
+                    text = when {
+                        isPartnerTyping -> "typing..."
+                        conversation.groupChat -> "${conversation.memberUids.size} members"
+                        isPartnerOnline -> "Online"
+                        else -> "Offline"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (isPartnerTyping) FriendsBookColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = if (isPartnerTyping || isPartnerOnline) FriendsBookColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (conversation.groupChat) {
+                IconButton(onClick = { showGroupInfoDialog = true }) {
+                    Icon(Icons.Outlined.Info, contentDescription = "Group info")
+                }
             }
             IconButton(
                 enabled = partnerUid.isNotBlank(),
@@ -1001,6 +1218,15 @@ private fun ChatThreadView(
                     onDismissRequest = { headerMenuOpen = false }
                 ) {
                     DropdownMenuItem(
+                        text = { Text("Search in chat") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        onClick = {
+                            headerMenuOpen = false
+                            showSearchBar = !showSearchBar
+                            if (!showSearchBar) threadQuery = ""
+                        }
+                    )
+                    DropdownMenuItem(
                         text = { Text("AI reply ideas") },
                         leadingIcon = { Icon(Icons.Outlined.AutoAwesome, null, tint = FriendsBookColors.Accent) },
                         onClick = {
@@ -1027,6 +1253,50 @@ private fun ChatThreadView(
         }
 
         HairlineDivider()
+
+        if (showSearchBar) {
+            OutlinedTextField(
+                value = threadQuery,
+                onValueChange = { threadQuery = it },
+                placeholder = { Text("Search messages in this thread...") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                trailingIcon = {
+                    IconButton(onClick = { threadQuery = ""; showSearchBar = false }) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close search", modifier = Modifier.size(18.dp))
+                    }
+                },
+                singleLine = true,
+                shape = CircleShape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            )
+        }
+
+        if (conversation.pinnedMessageText.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = FriendsBookColors.Accent, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = conversation.pinnedMessageText,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { viewModel.pinMessage(conversation.id, null) }) {
+                        Text("Unpin", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
 
         if (isPendingRequest) {
             Surface(
@@ -1096,10 +1366,10 @@ private fun ChatThreadView(
                     .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                items(messages.size, key = { messages[it].id }) { index ->
-                    val msg = messages[index]
-                    val prev = messages.getOrNull(index - 1)
-                    val next = messages.getOrNull(index + 1)
+                items(visibleMessages.size, key = { visibleMessages[it].id }) { index ->
+                    val msg = visibleMessages[index]
+                    val prev = visibleMessages.getOrNull(index - 1)
+                    val next = visibleMessages.getOrNull(index + 1)
 
                     val showDateDivider = shouldShowDateDivider(prev?.createdAt, msg.createdAt)
                     if (showDateDivider) {
@@ -1131,8 +1401,10 @@ private fun ChatThreadView(
                             next.messageType != "call" &&
                             next.senderId == msg.senderId
 
-                        val isLastOutgoing = index == lastOutgoingIndex
-                        val isSeenByPartner = partnerUid.isNotBlank() && partnerUid in msg.readBy
+                        val isLastOutgoing = isMine && msg.id == messages.getOrNull(lastOutgoingIndex)?.id
+                        val isSeenByPartner = privateSettings.showReadReceipts &&
+                            partnerUid.isNotBlank() &&
+                            partnerUid in msg.readBy
 
                         val bubbleShape = instagramBubbleShape(
                             isMine = isMine,
@@ -1149,8 +1421,8 @@ private fun ChatThreadView(
                             bubbleShape = bubbleShape,
                             showPartnerAvatar = !isMine && !isSameAsNext,
                             partnerAvatarUrl = partnerAvatar,
-                            partnerName = partnerName,
-                            showReadReceipt = isMine && isLastOutgoing && !msg.unsent,
+                            partnerName = if (conversation.groupChat) msg.senderUsername.ifBlank { partnerName } else partnerName,
+                            showReadReceipt = isLastOutgoing && !msg.unsent,
                             isSeen = isSeenByPartner,
                             onOpenImage = { key -> fullscreenImageKey = key },
                             onReply = { replyToText = if (msg.messageType == "image") "Photo" else msg.text },
@@ -1158,6 +1430,12 @@ private fun ChatThreadView(
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("FriendsBook message", msg.text))
                             },
+                            onEdit = {
+                                editingMessage = msg
+                                editMessageText = msg.text
+                            },
+                            onPin = { viewModel.pinMessage(conversation.id, msg) },
+                            onForward = { forwardingMessage = msg },
                             onReact = { emoji -> viewModel.reactToMessage(conversation.id, msg.id, emoji) },
                             onUnsend = { viewModel.unsendMessage(conversation.id, msg.id) }
                         )
@@ -1318,6 +1596,23 @@ private fun ChatThreadView(
                     IconButton(
                         enabled = !isSendingImage,
                         onClick = {
+                            if (hasAudioPermission) {
+                                cameraNotice = "Voice note upload requires enabling Firebase Storage in Console."
+                            } else {
+                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        modifier = Modifier.testTag("dm_voice_note_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Mic,
+                            contentDescription = "Voice note",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    IconButton(
+                        enabled = !isSendingImage,
+                        onClick = {
                             onAcceptRequest()
                             viewModel.sendMessage(conversation, "❤️", replyToText = replyToText)
                             replyToText = null
@@ -1379,6 +1674,148 @@ private fun ChatThreadView(
                 }
             }
         }
+    }
+
+    editingMessage?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editingMessage = null },
+            title = { Text("Edit message") },
+            text = {
+                OutlinedTextField(
+                    value = editMessageText,
+                    onValueChange = { editMessageText = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 4
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editMessageText.isNotBlank(),
+                    onClick = {
+                        viewModel.editMessage(conversation.id, target.id, editMessageText.trim())
+                        editingMessage = null
+                    }
+                ) { Text("Save", color = MaterialTheme.colorScheme.primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMessage = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    forwardingMessage?.let { source ->
+        AlertDialog(
+            onDismissRequest = { forwardingMessage = null },
+            title = { Text("Forward message") },
+            text = {
+                val targets = allConversations.filter { it.id != conversation.id }
+                if (targets.isEmpty()) {
+                    Text("No other chats available to forward to.")
+                } else {
+                    LazyColumn(modifier = Modifier.height(220.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(targets, key = { it.id }) { targetConv ->
+                            val label = if (targetConv.groupChat) targetConv.title.ifBlank { "Group" }
+                                else targetConv.participantNames.entries.firstOrNull { it.key != viewModel.uid }?.value ?: "Chat"
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        viewModel.forwardMessage(targetConv, source)
+                                        forwardingMessage = null
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { forwardingMessage = null }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showGroupInfoDialog && conversation.groupChat) {
+        var name by remember(conversation.id) { mutableStateOf(conversation.title) }
+        var desc by remember(conversation.id) { mutableStateOf(conversation.groupDescription) }
+        val nonMembers = remember(profiles, conversation.memberUids) {
+            profiles.filter { it.userId !in conversation.memberUids }
+        }
+        AlertDialog(
+            onDismissRequest = { showGroupInfoDialog = false },
+            title = { Text("Group Info") },
+            text = {
+                LazyColumn(modifier = Modifier.height(320.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { if (it.length <= 50) name = it },
+                            label = { Text("Group name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    item {
+                        OutlinedTextField(
+                            value = desc,
+                            onValueChange = { if (it.length <= 120) desc = it },
+                            label = { Text("Description") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    item {
+                        Text("Members (${conversation.memberUids.size})", style = MaterialTheme.typography.labelLarge)
+                    }
+                    items(conversation.memberUids, key = { it }) { memberUid ->
+                        val label = conversation.participantNames[memberUid] ?: memberUid
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            if (memberUid != viewModel.uid) {
+                                TextButton(onClick = { viewModel.removeMemberFromGroup(conversation, memberUid) }) {
+                                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
+                    if (nonMembers.isNotEmpty()) {
+                        item {
+                            Text("Add members", style = MaterialTheme.typography.labelLarge)
+                        }
+                        items(nonMembers.take(6), key = { "add_${it.userId}" }) { user ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("@${user.username}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { viewModel.addMemberToGroup(conversation, user) }) {
+                                    Text("Add")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.updateGroupDetails(conversation.id, name.trim(), desc.trim())
+                        showGroupInfoDialog = false
+                    }
+                ) { Text("Save", color = MaterialTheme.colorScheme.primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGroupInfoDialog = false }) { Text("Close") }
+            }
+        )
     }
 }
 
@@ -1574,6 +2011,9 @@ private fun ChatBubble(
     onOpenImage: (String) -> Unit,
     onReply: () -> Unit,
     onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onPin: () -> Unit,
+    onForward: () -> Unit,
     onReact: (String) -> Unit,
     onUnsend: () -> Unit
 ) {
@@ -1680,7 +2120,56 @@ private fun ChatBubble(
                             )
                         }
 
-                        if (isPureHeart) {
+                        if (message.forwarded && !message.unsent) {
+                            Text(
+                                text = "Forwarded",
+                                style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
+                                color = fg.copy(alpha = 0.7f),
+                                modifier = Modifier.padding(start = 12.dp, top = 6.dp)
+                            )
+                        }
+
+                        if (message.messageType == "post_share" || message.messageType == "reel_share" || message.messageType == "profile_share") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.45f),
+                                modifier = Modifier.padding(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (message.mediaKey.isNotBlank()) {
+                                        MediaImage(
+                                            mediaKeyOrUrl = message.mediaKey,
+                                            contentDescription = "Shared preview",
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                        )
+                                    }
+                                    Column(modifier = Modifier.widthIn(max = 190.dp)) {
+                                        Text(
+                                            text = when (message.messageType) {
+                                                "reel_share" -> "Shared reel"
+                                                "profile_share" -> "Shared profile"
+                                                else -> "Shared post"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = fg
+                                        )
+                                        Text(
+                                            text = message.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = fg.copy(alpha = 0.9f),
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (isPureHeart) {
                             Icon(
                                 imageVector = Icons.Filled.Favorite,
                                 contentDescription = "Heart",
@@ -1691,7 +2180,7 @@ private fun ChatBubble(
                             )
                         } else if (!hasImage || (message.text.isNotBlank() && message.text != "Photo")) {
                             Text(
-                                text = message.text,
+                                text = if (message.edited && !message.unsent) "${message.text} (edited)" else message.text,
                                 color = fg,
                                 style = MaterialTheme.typography.bodyMedium.copy(
                                     fontStyle = if (message.unsent) FontStyle.Italic else FontStyle.Normal
@@ -1751,11 +2240,28 @@ private fun ChatBubble(
                         text = { Text("Reply") },
                         onClick = { menuOpen = false; onReply() }
                     )
-                    if (!hasImage) {
+                    DropdownMenuItem(
+                        text = { Text("Pin message") },
+                        leadingIcon = { Icon(Icons.Outlined.PushPin, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { menuOpen = false; onPin() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Forward") },
+                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(18.dp)) },
+                        onClick = { menuOpen = false; onForward() }
+                    )
+                    if (!hasImage && message.messageType == "text") {
                         DropdownMenuItem(
                             text = { Text("Copy") },
                             leadingIcon = { Icon(Icons.Outlined.ContentCopy, null, modifier = Modifier.size(18.dp)) },
                             onClick = { menuOpen = false; onCopy() }
+                        )
+                    }
+                    if (isMine && message.messageType == "text") {
+                        DropdownMenuItem(
+                            text = { Text("Edit") },
+                            leadingIcon = { Icon(Icons.Outlined.Edit, null, modifier = Modifier.size(18.dp)) },
+                            onClick = { menuOpen = false; onEdit() }
                         )
                     }
                     if (isMine) {

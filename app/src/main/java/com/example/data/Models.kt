@@ -32,6 +32,14 @@ data class UserProfile(
     val bio: String = "",
     val website: String = "",
     val avatarUrl: String = "",
+    val accountType: String = "personal", // personal | creator | business
+    val category: String = "",
+    val pinnedPostIds: List<String> = emptyList(),
+    val closeFriendsIds: List<String> = emptyList(),
+    val suspended: Boolean = false,
+    val verificationRequested: Boolean = false,
+    val onlineVisible: Boolean = true,
+    @ServerTimestamp val lastActiveAt: Timestamp? = null,
     val privateAccount: Boolean = false,
     val verified: Boolean = false,
     val postsCount: Long = 0L,
@@ -50,10 +58,25 @@ data class UserPrivateSettings(
     val email: String = "",
     val commentControl: String = "everyone",
     val messagePermission: String = "everyone",
+    val mentionPermission: String = "everyone",
+    val tagPermission: String = "everyone",
+    val storyAudience: String = "public",
+    val showReadReceipts: Boolean = true,
+    val showOnlineStatus: Boolean = true,
+    val searchable: Boolean = true,
+    val appLanguage: String = "en",
     val hiddenWords: List<String> = emptyList(),
     val blockedUserIds: List<String> = emptyList(),
     val mutedUserIds: List<String> = emptyList(),
     val restrictedUserIds: List<String> = emptyList(),
+    val hiddenPostIds: List<String> = emptyList(),
+    val notInterestedPostIds: List<String> = emptyList(),
+    val savedAudioTitles: List<String> = emptyList(),
+    val recentlyViewedReelIds: List<String> = emptyList(),
+    val recentlyViewedProfileIds: List<String> = emptyList(),
+    val archivedConversationIds: List<String> = emptyList(),
+    val mutedConversationIds: List<String> = emptyList(),
+    val pinnedConversationIds: List<String> = emptyList(),
     val pushLikes: Boolean = true,
     val pushComments: Boolean = true,
     val pushFollows: Boolean = true,
@@ -75,6 +98,28 @@ data class SavedPost(
 
 @Keep
 @IgnoreExtraProperties
+data class SavedCollection(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val postIds: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class LoginSession(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val deviceName: String = "",
+    val appVersion: String = "",
+    val eventType: String = "sign_in",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Post(
     @DocumentId val id: String = "",
     val userId: String = "",
@@ -87,12 +132,16 @@ data class Post(
     val caption: String = "",
     val location: String = "",
     val hashtags: List<String> = emptyList(),
+    val mentionedUsernames: List<String> = emptyList(),
+    val collaboratorUsername: String = "",
     val audioTitle: String = "",
     val filterName: String = "Original",
     val visibility: String = "public",
     val likesCount: Long = 0L,
     val commentsCount: Long = 0L,
     val viewsCount: Long = 0L,
+    val sharesCount: Long = 0L,
+    val pinned: Boolean = false,
     val archived: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -118,6 +167,7 @@ data class Comment(
     val authorAvatarUrl: String = "",
     val text: String = "",
     val replyToCommentId: String = "",
+    val likedBy: List<String> = emptyList(),
     val likesCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
@@ -135,6 +185,16 @@ data class Story(
     val stickerText: String = "",
     val backgroundHex: String = "#1D1D1F",
     val highlightTitle: String = "",
+    val archived: Boolean = false,
+    val pollQuestion: String = "",
+    val pollOptionA: String = "",
+    val pollOptionB: String = "",
+    val pollVotesA: List<String> = emptyList(),
+    val pollVotesB: List<String> = emptyList(),
+    val questionPrompt: String = "",
+    val mentionUsername: String = "",
+    val linkUrl: String = "",
+    val viewerIds: List<String> = emptyList(),
     val visibility: String = "public",
     val viewCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null
@@ -156,7 +216,12 @@ data class Conversation(
     @DocumentId val id: String = "",
     val memberUids: List<String> = emptyList(),
     val participantNames: Map<String, String> = emptyMap(),
+    val adminUids: List<String> = emptyList(),
     val title: String = "",
+    val groupDescription: String = "",
+    val groupAvatarUrl: String = "",
+    val pinnedMessageId: String = "",
+    val pinnedMessageText: String = "",
     val groupChat: Boolean = false,
     val lastMessage: String = "",
     val unreadBy: List<String> = emptyList(),
@@ -178,6 +243,10 @@ data class ChatMessage(
     val mediaKey: String = "",
     val replyToText: String = "",
     val reactionEmoji: String = "",
+    val sharedTargetId: String = "",
+    val edited: Boolean = false,
+    val forwarded: Boolean = false,
+    val pinned: Boolean = false,
     val readBy: List<String> = emptyList(),
     val unsent: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null
@@ -241,6 +310,43 @@ data class Report(
 
 @Keep
 @IgnoreExtraProperties
+data class VerificationRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val username: String = "",
+    val category: String = "",
+    val note: String = "",
+    val status: String = "pending",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ModerationLog(
+    @DocumentId val id: String = "",
+    val adminId: String = "",
+    val action: String = "",
+    val targetType: String = "",
+    val targetId: String = "",
+    val reason: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+data class CreatorAnalyticsSummary(
+    val rangeLabel: String = "All Time",
+    val totalPosts: Int = 0,
+    val totalReels: Int = 0,
+    val totalLikes: Long = 0L,
+    val totalComments: Long = 0L,
+    val totalViews: Long = 0L,
+    val totalShares: Long = 0L,
+    val followersCount: Long = 0L,
+    val engagementRatePercent: Double = 0.0,
+    val topPosts: List<Post> = emptyList()
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CallSession(
     @DocumentId val id: String = "",
     val callerId: String = "",
@@ -274,6 +380,73 @@ data class IceCandidateDoc(
     val sdpMLineIndex: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+object FriendsBookValidators {
+    const val STORY_TTL_MS = 24L * 60L * 60L * 1000L
+
+    fun isSafeHttpsUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed.length > 240) return false
+        return trimmed.startsWith("https://") && !trimmed.contains(" ") && trimmed.contains(".")
+    }
+
+    fun isStoryActive(story: Story, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (story.archived) return false
+        val createdMs = story.createdAt?.toDate()?.time ?: return true
+        return (nowMillis - createdMs) <= STORY_TTL_MS
+    }
+
+    fun extractMentions(caption: String): List<String> =
+        Regex("@([a-zA-Z0-9._]{3,30})")
+            .findAll(caption)
+            .map { it.groupValues[1].lowercase() }
+            .distinct()
+            .take(20)
+            .toList()
+
+    fun computeAnalytics(
+        posts: List<Post>,
+        followersCount: Long,
+        rangeDays: Int?,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CreatorAnalyticsSummary {
+        val filtered = if (rangeDays == null) {
+            posts
+        } else {
+            val cutoff = nowMillis - rangeDays.toLong() * 24L * 60L * 60L * 1000L
+            posts.filter { (it.createdAt?.toDate()?.time ?: nowMillis) >= cutoff }
+        }
+        val likes = filtered.sumOf { it.likesCount }
+        val comments = filtered.sumOf { it.commentsCount }
+        val views = filtered.sumOf { it.viewsCount }
+        val shares = filtered.sumOf { it.sharesCount }
+        val interactions = likes + comments + shares
+        val denominator = when {
+            views > 0L -> views.toDouble()
+            followersCount > 0L -> followersCount.toDouble()
+            filtered.isNotEmpty() -> (filtered.size * 10).toDouble()
+            else -> 0.0
+        }
+        val rate = if (denominator > 0.0) (interactions.toDouble() / denominator) * 100.0 else 0.0
+        val label = when (rangeDays) {
+            7 -> "Last 7 Days"
+            30 -> "Last 30 Days"
+            else -> "All Time"
+        }
+        return CreatorAnalyticsSummary(
+            rangeLabel = label,
+            totalPosts = filtered.count { it.mediaType != "reel" },
+            totalReels = filtered.count { it.mediaType == "reel" },
+            totalLikes = likes,
+            totalComments = comments,
+            totalViews = views,
+            totalShares = shares,
+            followersCount = followersCount,
+            engagementRatePercent = rate,
+            topPosts = filtered.sortedByDescending { it.likesCount + it.commentsCount * 2 + it.sharesCount * 3 }.take(5)
+        )
+    }
+}
 
 object BuiltInMedia {
     const val KEY_COASTAL = "drawable:img_feed_coastal"

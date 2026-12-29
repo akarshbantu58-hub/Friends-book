@@ -113,7 +113,12 @@ fun SettingsScreen(
     viewModel: FriendsBookViewModel,
     initialSection: String = "menu",
     onBack: () -> Unit,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onOpenCreatorDashboard: () -> Unit = {},
+    onOpenCollections: () -> Unit = {},
+    onOpenActivity: () -> Unit = {},
+    onOpenAdminDashboard: () -> Unit = {},
+    onOpenLegal: (String) -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
@@ -753,6 +758,150 @@ fun SettingsScreen(
                                             viewModel.updatePrivateSettings(mapOf("pushMessages" to it))
                                         }
 
+                                        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                        Text("Activity & discoverability", style = fb.text.titleMd)
+                                        ToggleRow("Read receipts (Seen)", privateSettings.showReadReceipts) {
+                                            viewModel.updatePrivateSettings(mapOf("showReadReceipts" to it))
+                                        }
+                                        ToggleRow("Show online status", privateSettings.showOnlineStatus) {
+                                            viewModel.updatePrivateSettings(mapOf("showOnlineStatus" to it))
+                                        }
+                                        ToggleRow("Allow account in search", privateSettings.searchable) {
+                                            viewModel.updatePrivateSettings(mapOf("searchable" to it))
+                                        }
+
+                                        Text("Mention permissions", style = fb.text.titleMd)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf("everyone", "following", "off").forEach { opt ->
+                                                val selected = privateSettings.mentionPermission == opt
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) colors.primary else colors.surfaceContainerHigh,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            viewModel.updatePrivateSettings(mapOf("mentionPermission" to opt))
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        opt.replaceFirstChar { it.uppercase() },
+                                                        color = if (selected) colors.onPrimary else colors.onSurface,
+                                                        style = fb.text.labelSm,
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text("Tag permissions", style = fb.text.titleMd)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf("everyone", "following", "off").forEach { opt ->
+                                                val selected = privateSettings.tagPermission == opt
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) colors.primary else colors.surfaceContainerHigh,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            viewModel.updatePrivateSettings(mapOf("tagPermission" to opt))
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        opt.replaceFirstChar { it.uppercase() },
+                                                        color = if (selected) colors.onPrimary else colors.onSurface,
+                                                        style = fb.text.labelSm,
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text("Default story audience", style = fb.text.titleMd)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf("public" to "Public", "followers" to "Followers", "close_friends" to "Close Friends").forEach { (key, label) ->
+                                                val selected = privateSettings.storyAudience == key
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = if (selected) colors.primary else colors.surfaceContainerHigh,
+                                                    modifier = Modifier
+                                                        .clip(CircleShape)
+                                                        .clickable {
+                                                            viewModel.updatePrivateSettings(mapOf("storyAudience" to key))
+                                                        }
+                                                ) {
+                                                    Text(
+                                                        label,
+                                                        color = if (selected) colors.onPrimary else colors.onSurface,
+                                                        style = fb.text.labelSm,
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                        Text("Close Friends (${profile?.closeFriendsIds?.size ?: 0})", style = fb.text.titleMd)
+                                        val closeFriends = profile?.closeFriendsIds.orEmpty()
+                                        if (closeFriends.isEmpty()) {
+                                            Text("No close friends added yet. Tap any creator profile to add them.", style = fb.text.bodySm, color = colors.onSurfaceVariant)
+                                        } else {
+                                            closeFriends.forEach { uid ->
+                                                val uname = publicProfiles.firstOrNull { it.userId == uid }?.username ?: uid.take(8)
+                                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("@$uname", style = fb.text.bodyMd, modifier = Modifier.weight(1f))
+                                                    TextButton(onClick = { viewModel.toggleCloseFriend(uid) }) {
+                                                        Text("Remove", color = colors.error)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text("Blocked users (${privateSettings.blockedUserIds.size})", style = fb.text.titleMd)
+                                        if (privateSettings.blockedUserIds.isEmpty()) {
+                                            Text("You haven't blocked anyone.", style = fb.text.bodySm, color = colors.onSurfaceVariant)
+                                        } else {
+                                            privateSettings.blockedUserIds.forEach { uid ->
+                                                val uname = publicProfiles.firstOrNull { it.userId == uid }?.username ?: uid.take(8)
+                                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("@$uname", style = fb.text.bodyMd, modifier = Modifier.weight(1f))
+                                                    TextButton(onClick = { viewModel.toggleBlockUser(uid) }) {
+                                                        Text("Unblock", color = colors.primary)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text("Muted users (${privateSettings.mutedUserIds.size})", style = fb.text.titleMd)
+                                        if (privateSettings.mutedUserIds.isEmpty()) {
+                                            Text("No muted accounts.", style = fb.text.bodySm, color = colors.onSurfaceVariant)
+                                        } else {
+                                            privateSettings.mutedUserIds.forEach { uid ->
+                                                val uname = publicProfiles.firstOrNull { it.userId == uid }?.username ?: uid.take(8)
+                                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("@$uname", style = fb.text.bodyMd, modifier = Modifier.weight(1f))
+                                                    TextButton(onClick = { viewModel.toggleMuteUser(uid) }) {
+                                                        Text("Unmute", color = colors.primary)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text("Restricted users (${privateSettings.restrictedUserIds.size})", style = fb.text.titleMd)
+                                        if (privateSettings.restrictedUserIds.isEmpty()) {
+                                            Text("No restricted accounts.", style = fb.text.bodySm, color = colors.onSurfaceVariant)
+                                        } else {
+                                            privateSettings.restrictedUserIds.forEach { uid ->
+                                                val uname = publicProfiles.firstOrNull { it.userId == uid }?.username ?: uid.take(8)
+                                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text("@$uname", style = fb.text.bodyMd, modifier = Modifier.weight(1f))
+                                                    TextButton(onClick = { viewModel.toggleRestrictUser(uid) }) {
+                                                        Text("Unrestrict", color = colors.primary)
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
                                         Text("Hidden words", style = fb.text.titleMd)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -1136,19 +1285,67 @@ fun SettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
                                 ) {
                                     Text(
-                                        text = "Privacy & Notifications",
+                                        text = "Privacy, Creator & Support",
                                         style = fb.text.titleMd,
                                         color = colors.onSurface
                                     )
-                                    SettingsNavigationRow("Push Notifications") { section = "privacy" }
+                                    val menuContext = LocalContext.current
+                                    SettingsNavigationRow("Creator & Insights Dashboard") { onOpenCreatorDashboard() }
                                     HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
-                                    SettingsNavigationRow("Private Account & Story Controls") { section = "privacy" }
+                                    SettingsNavigationRow("Saved Collections") { onOpenCollections() }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Account Activity & Password") { onOpenActivity() }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Privacy, Notifications & Safety") { section = "privacy" }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Export My Data (JSON)") {
+                                        val exportJson = viewModel.exportMyDataJson()
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "application/json"
+                                            putExtra(Intent.EXTRA_SUBJECT, "FriendsBook Data Export")
+                                            putExtra(Intent.EXTRA_TEXT, exportJson)
+                                        }
+                                        menuContext.startActivity(Intent.createChooser(intent, "Export FriendsBook Data"))
+                                    }
                                     HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
                                     SettingsNavigationRow("Report a problem or abuse") { showReportDialog = true }
                                     if (isVerifiedAdmin) {
                                         HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
-                                        SettingsNavigationRow("Admin Dashboard") { section = "admin" }
+                                        SettingsNavigationRow("Admin Dashboard") { onOpenAdminDashboard() }
                                     }
+                                }
+                            }
+
+                            // Help & Legal Card
+                            LiquidGlassContainer(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = FriendsBookRadius.Lg,
+                                hazeState = hazeState,
+                                blurRadius = 24.dp,
+                                lightAlpha = 0.80f,
+                                darkAlpha = 0.75f,
+                                lightBorderAlpha = 0.45f,
+                                darkBorderAlpha = 0.35f,
+                                shadowElevation = 2.dp
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(FriendsBookSpacing.GutterLg),
+                                    verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                ) {
+                                    Text(
+                                        text = "Help & Legal",
+                                        style = fb.text.titleMd,
+                                        color = colors.onSurface
+                                    )
+                                    SettingsNavigationRow("Help Center") { onOpenLegal("help") }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Community Guidelines") { onOpenLegal("guidelines") }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Terms of Service") { onOpenLegal("terms") }
+                                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant.copy(alpha = 0.30f))
+                                    SettingsNavigationRow("Privacy Policy") { onOpenLegal("privacy_policy") }
                                 }
                             }
 

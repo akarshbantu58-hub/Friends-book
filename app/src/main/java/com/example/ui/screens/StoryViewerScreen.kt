@@ -67,20 +67,36 @@ import kotlinx.coroutines.delay
 
 data class StoryItem(
     val id: String = "",
+    val ownerId: String = "",
     val handle: String,
     val timestamp: String,
     val avatarModel: Any,
     val mediaModel: Any,
-    val contentDescription: String = ""
+    val contentDescription: String = "",
+    val stickerText: String = "",
+    val isCloseFriends: Boolean = false,
+    val pollQuestion: String = "",
+    val pollOptionA: String = "",
+    val pollOptionB: String = "",
+    val pollVotesA: List<String> = emptyList(),
+    val pollVotesB: List<String> = emptyList(),
+    val questionPrompt: String = "",
+    val mentionUsername: String = "",
+    val linkUrl: String = "",
+    val viewCount: Long = 0L
 )
 
 @Composable
 fun StoryViewerTabletScreen(
     stories: List<StoryItem>,
     initialIndex: Int = 0,
+    currentUserId: String = "",
     onClose: () -> Unit = {},
     onReactHeart: (StoryItem) -> Unit = {},
-    onSendReply: (StoryItem, String) -> Unit = { _, _ -> }
+    onSendReply: (StoryItem, String) -> Unit = { _, _ -> },
+    onVotePoll: (StoryItem, Boolean) -> Unit = { _, _ -> },
+    onArchiveStory: (StoryItem) -> Unit = {},
+    onDeleteStory: (StoryItem) -> Unit = {}
 ) {
     if (stories.isEmpty()) return
     FriendsBookTheme(darkTheme = true) {
@@ -327,6 +343,178 @@ fun StoryViewerTabletScreen(
                                         modifier = Modifier
                                             .align(Alignment.Center)
                                             .size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Interactive Stickers & Owner Controls Overlay
+                    val isOwner = currentUserId.isNotBlank() && currentStory.ownerId == currentUserId
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (currentStory.isCloseFriends) {
+                            androidx.compose.material3.Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF1DB954).copy(alpha = 0.92f)
+                            ) {
+                                Text(
+                                    text = "★ Close Friends",
+                                    color = Color.White,
+                                    style = fb.text.labelSm,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        if (currentStory.stickerText.isNotBlank()) {
+                            androidx.compose.material3.Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                color = Color.White.copy(alpha = 0.92f)
+                            ) {
+                                Text(
+                                    text = currentStory.stickerText,
+                                    color = Color.Black,
+                                    style = fb.text.titleMd,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        if (currentStory.pollQuestion.isNotBlank()) {
+                            val totalVotes = (currentStory.pollVotesA.size + currentStory.pollVotesB.size).coerceAtLeast(1)
+                            val pctA = (currentStory.pollVotesA.size * 100) / totalVotes
+                            val pctB = (currentStory.pollVotesB.size * 100) / totalVotes
+                            LiquidGlassContainer(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+                                hazeState = stageHazeState,
+                                darkAlpha = 0.85f,
+                                forceDark = true,
+                                modifier = Modifier.fillMaxWidth(0.92f)
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(currentStory.pollQuestion, color = Color.White, style = fb.text.titleMd)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        androidx.compose.material3.Surface(
+                                            shape = CircleShape,
+                                            color = if (currentUserId in currentStory.pollVotesA) FriendsBookColors.Accent else Color.White.copy(alpha = 0.18f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onVotePoll(currentStory, true) }
+                                        ) {
+                                            Text(
+                                                "${currentStory.pollOptionA.ifBlank { "Yes" }} ($pctA%)",
+                                                color = if (currentUserId in currentStory.pollVotesA) Color(0xFF2B1700) else Color.White,
+                                                style = fb.text.labelSm,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                            )
+                                        }
+                                        androidx.compose.material3.Surface(
+                                            shape = CircleShape,
+                                            color = if (currentUserId in currentStory.pollVotesB) FriendsBookColors.Accent else Color.White.copy(alpha = 0.18f),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onVotePoll(currentStory, false) }
+                                        ) {
+                                            Text(
+                                                "${currentStory.pollOptionB.ifBlank { "No" }} ($pctB%)",
+                                                color = if (currentUserId in currentStory.pollVotesB) Color(0xFF2B1700) else Color.White,
+                                                style = fb.text.labelSm,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (currentStory.questionPrompt.isNotBlank()) {
+                            androidx.compose.material3.Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                color = Color.Black.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f))
+                            ) {
+                                Text(
+                                    text = "Q: ${currentStory.questionPrompt}",
+                                    color = Color.White,
+                                    style = fb.text.bodyMd,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                        if (currentStory.mentionUsername.isNotBlank()) {
+                            androidx.compose.material3.Surface(
+                                shape = CircleShape,
+                                color = FriendsBookColors.Accent.copy(alpha = 0.92f)
+                            ) {
+                                Text(
+                                    text = "@${currentStory.mentionUsername}",
+                                    color = Color(0xFF2B1700),
+                                    style = fb.text.labelLg,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        if (currentStory.linkUrl.startsWith("https://")) {
+                            val linkCtx = androidx.compose.ui.platform.LocalContext.current
+                            androidx.compose.material3.Surface(
+                                shape = CircleShape,
+                                color = Color.White.copy(alpha = 0.92f),
+                                modifier = Modifier.clickable {
+                                    runCatching {
+                                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(currentStory.linkUrl))
+                                        linkCtx.startActivity(intent)
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = "🔗 ${currentStory.linkUrl.removePrefix("https://").take(28)}",
+                                    color = Color(0xFF0A66C2),
+                                    style = fb.text.labelLg,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                        if (isOwner) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.65f)
+                                ) {
+                                    Text(
+                                        "${currentStory.viewCount} views",
+                                        color = Color.White,
+                                        style = fb.text.labelSm,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                                androidx.compose.material3.Surface(
+                                    shape = CircleShape,
+                                    color = Color.Black.copy(alpha = 0.65f),
+                                    modifier = Modifier.clickable { onArchiveStory(currentStory) }
+                                ) {
+                                    Text(
+                                        "Archive",
+                                        color = Color.White,
+                                        style = fb.text.labelSm,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                                androidx.compose.material3.Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFFD32F2F).copy(alpha = 0.85f),
+                                    modifier = Modifier.clickable { onDeleteStory(currentStory) }
+                                ) {
+                                    Text(
+                                        "Delete",
+                                        color = Color.White,
+                                        style = fb.text.labelSm,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }

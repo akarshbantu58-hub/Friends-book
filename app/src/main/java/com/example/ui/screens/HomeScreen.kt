@@ -121,10 +121,20 @@ fun HomeScreen(
     val currentProfile = (profileState as? UiState.Success)?.data
     val unreadNotifCount = notifications.count { !it.read }
     val savedIds = remember(savedPosts) { savedPosts.map { it.postId }.toSet() }
+    val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
+    val myFollows by viewModel.myFollows.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val savedCollections by viewModel.savedCollections.collectAsStateWithLifecycle()
+    val followingIds = remember(myFollows) { myFollows.filter { it.status == "active" }.map { it.followingId }.toSet() }
+    val activeStories = remember(stories) { stories.filter { com.example.data.FriendsBookValidators.isStoryActive(it) } }
 
+    var feedFilter by remember { mutableStateOf("for_you") } // for_you | following | latest
     var activeStory by remember { mutableStateOf<Story?>(null) }
     var commentTargetPost by remember { mutableStateOf<Post?>(null) }
     var reportTargetPost by remember { mutableStateOf<Post?>(null) }
+    var editTargetPost by remember { mutableStateOf<Post?>(null) }
+    var shareTargetPost by remember { mutableStateOf<Post?>(null) }
+    var collectionTargetPost by remember { mutableStateOf<Post?>(null) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(feedState) {
@@ -160,14 +170,42 @@ fun HomeScreen(
                 item(key = "stories_tray") {
                     StoriesTray(
                         currentProfile = currentProfile,
-                        stories = stories,
+                        stories = activeStories,
                         seenStoryIds = seenStoryIds,
                         onAddStory = { onOpenCreate("story") },
                         onOpenStory = { story ->
-                            viewModel.markStorySeen(story.id)
+                            viewModel.recordStoryView(story)
                             activeStory = story
                         }
                     )
+                }
+
+                // Feed Filter Pills (For You / Following / Latest)
+                item(key = "feed_filters") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            listOf("for_you" to "For You", "following" to "Following", "latest" to "Latest")
+                        ) { (key, label) ->
+                            val selected = feedFilter == key
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { feedFilter = key }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
                 }
 
                 when (val state = feedState) {
@@ -199,21 +237,37 @@ fun HomeScreen(
                         }
                     }
                     is UiState.Success -> {
-                        val posts = state.data
+                        val rawPosts = state.data
+                        val visible = rawPosts.filter { post ->
+                            post.id.isNotBlank() &&
+                                post.id !in privateSettings.hiddenPostIds &&
+                                post.id !in privateSettings.notInterestedPostIds &&
+                                post.userId !in privateSettings.blockedUserIds &&
+                                post.userId !in privateSettings.mutedUserIds
+                        }.distinctBy { it.id }
+                        val posts = when (feedFilter) {
+                            "following" -> visible.filter { it.userId in followingIds || it.userId == viewModel.uid }
+                            "latest" -> visible.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                            else -> visible.sortedByDescending {
+                                (if (it.pinned) 1_000_000L else 0L) + it.likesCount * 2L + it.commentsCount * 3L
+                            }
+                        }
                         if (posts.isEmpty()) {
                             item(key = "feed_empty") {
                                 EmptyStateView(
                                     icon = Icons.Outlined.PhotoLibrary,
-                                    title = "Welcome to FriendsBook",
-                                    subtitle = "Share your first photo, story, or reel — or publish a curated starter showcase to see the feed in action.",
-                                    actionLabel = "Create First Post",
-                                    onAction = { onOpenCreate("post") },
-                                    secondaryActionLabel = "Load Starter Showcase",
+                                    title = if (feedFilter == "following") "No posts from following yet" else "Welcome to FriendsBook",
+                                    subtitle = if (feedFilter == "following") "Follow friends in Explore to see their latest posts here." else "Share your first photo, story, or reel — or publish a curated starter showcase to see the feed in action.",
+                                    actionLabel = if (feedFilter == "following") "Show For You" else "Create First Post",
+                                    onAction = {
+                                        if (feedFilter == "following") feedFilter = "for_you" else onOpenCreate("post")
+                                    },
+                                    secondaryActionLabel = if (feedFilter == "following") null else "Load Starter Showcase",
                                     onSecondaryAction = { viewModel.seedStarterShowcase() }
                                 )
                             }
                         } else {
-                            items(posts.filter { it.id.isNotBlank() }.distinctBy { it.id }, key = { it.id }) { post ->
+                            items(posts, key = { it.id }) { post ->
                                 FeedPostCard(
                                     post = post,
                                     isLiked = likedIds.contains(post.id),
@@ -227,6 +281,7 @@ fun HomeScreen(
                                     },
                                     onOpenComments = { commentTargetPost = post },
                                     onShare = {
+                                        viewModel.incrementShareCount(post.id)
                                         val shareText = "${post.authorUsername} on FriendsBook: ${post.caption}"
                                         val intent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
@@ -234,7 +289,13 @@ fun HomeScreen(
                                         }
                                         context.startActivity(Intent.createChooser(intent, "Share post"))
                                     },
+                                    onSendToChat = { shareTargetPost = post },
+                                    onAddToCollection = { collectionTargetPost = post },
                                     onToggleSave = { viewModel.toggleSave(post, savedIds.contains(post.id)) },
+                                    onEdit = { editTargetPost = post },
+                                    onTogglePin = { viewModel.togglePinPost(post.id, !post.pinned) },
+                                    onHide = { viewModel.hidePost(post.id) },
+                                    onNotInterested = { viewModel.markNotInterested(post.id) },
                                     onReport = { reportTargetPost = post },
                                     onDelete = { viewModel.deletePost(post.id) },
                                     onOpenAuthor = { onOpenUserProfile(post.userId) }
@@ -320,20 +381,32 @@ fun HomeScreen(
 
     // Full-screen Liquid Glass Story Viewer
     activeStory?.let { tapped ->
-        val viewerItems = remember(stories) {
-            stories.map { s ->
+        val viewerItems = remember(activeStories) {
+            activeStories.map { s ->
                 StoryItem(
                     id = s.id,
+                    ownerId = s.userId,
                     handle = s.authorUsername,
                     timestamp = formatRelativeTime(s.createdAt),
                     avatarModel = s.authorAvatarUrl,
                     mediaModel = s.mediaKey,
-                    contentDescription = s.caption.ifBlank { "${s.authorUsername}'s story" }
+                    contentDescription = s.caption.ifBlank { "${s.authorUsername}'s story" },
+                    stickerText = s.stickerText,
+                    isCloseFriends = s.visibility == "close_friends",
+                    pollQuestion = s.pollQuestion,
+                    pollOptionA = s.pollOptionA,
+                    pollOptionB = s.pollOptionB,
+                    pollVotesA = s.pollVotesA,
+                    pollVotesB = s.pollVotesB,
+                    questionPrompt = s.questionPrompt,
+                    mentionUsername = s.mentionUsername,
+                    linkUrl = s.linkUrl,
+                    viewCount = s.viewCount
                 )
             }
         }
-        val initialIdx = remember(stories, tapped.id) {
-            stories.indexOfFirst { it.id == tapped.id }.coerceAtLeast(0)
+        val initialIdx = remember(activeStories, tapped.id) {
+            activeStories.indexOfFirst { it.id == tapped.id }.coerceAtLeast(0)
         }
         Dialog(
             onDismissRequest = { activeStory = null },
@@ -342,15 +415,159 @@ fun HomeScreen(
             StoryViewerTabletScreen(
                 stories = viewerItems,
                 initialIndex = initialIdx,
+                currentUserId = viewModel.uid,
                 onClose = { activeStory = null },
                 onReactHeart = { item ->
-                    stories.firstOrNull { it.id == item.id }?.let { viewModel.reactToStory(it, "❤️") }
+                    activeStories.firstOrNull { it.id == item.id }?.let { viewModel.reactToStory(it, "❤️") }
                 },
                 onSendReply = { item, text ->
-                    stories.firstOrNull { it.id == item.id }?.let { viewModel.reactToStory(it, text) }
+                    activeStories.firstOrNull { it.id == item.id }?.let { viewModel.reactToStory(it, text) }
+                },
+                onVotePoll = { item, voteA ->
+                    viewModel.voteStoryPoll(item.id, voteA)
+                },
+                onArchiveStory = { item ->
+                    viewModel.archiveStory(item.id, true)
+                    activeStory = null
+                },
+                onDeleteStory = { item ->
+                    viewModel.deleteStory(item.id)
+                    activeStory = null
                 }
             )
         }
+    }
+
+    // Edit Post Dialog
+    editTargetPost?.let { post ->
+        var editedCaption by remember(post.id) { mutableStateOf(post.caption) }
+        var editedLocation by remember(post.id) { mutableStateOf(post.location) }
+        var editedTags by remember(post.id) { mutableStateOf(post.hashtags.joinToString(" ") { "#$it" }) }
+        AlertDialog(
+            onDismissRequest = { editTargetPost = null },
+            title = { Text("Edit post") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editedCaption,
+                        onValueChange = { editedCaption = it },
+                        label = { Text("Caption") },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editedLocation,
+                        onValueChange = { editedLocation = it },
+                        label = { Text("Location") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editedTags,
+                        onValueChange = { editedTags = it },
+                        label = { Text("Hashtags") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val tags = editedTags.split(Regex("[\\s,]+")).map { it.trim().removePrefix("#") }.filter { it.isNotBlank() }
+                    viewModel.editPost(post.id, editedCaption, editedLocation, tags)
+                    editTargetPost = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editTargetPost = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    // Send Post to Chat Dialog
+    shareTargetPost?.let { post ->
+        AlertDialog(
+            onDismissRequest = { shareTargetPost = null },
+            title = { Text("Send in chat") },
+            text = {
+                if (conversations.isEmpty()) {
+                    Text("Start a direct message first to share posts with friends.")
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        conversations.take(8).forEach { conv ->
+                            val label = if (conv.groupChat) conv.title.ifBlank { "Group" }
+                            else conv.participantNames.entries.firstOrNull { it.key != viewModel.uid }?.value ?: conv.title.ifBlank { "Chat" }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.sharePostToChat(conv, post)
+                                        shareTargetPost = null
+                                    }
+                            ) {
+                                Text(label, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { shareTargetPost = null }) { Text("Close") }
+            }
+        )
+    }
+
+    // Add to Saved Collection Dialog
+    collectionTargetPost?.let { post ->
+        var newColName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { collectionTargetPost = null },
+            title = { Text("Save to collection") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    savedCollections.forEach { col ->
+                        val contains = post.id in col.postIds
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (contains) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    viewModel.togglePostInCollection(col.id, post.id, !contains)
+                                    collectionTargetPost = null
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(col.name, style = MaterialTheme.typography.bodyMedium)
+                                Text(if (contains) "Added" else "+ Add", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newColName,
+                        onValueChange = { newColName = it },
+                        placeholder = { Text("Create new collection") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (newColName.isNotBlank()) {
+                        TextButton(onClick = {
+                            viewModel.createSavedCollection(newColName)
+                            newColName = ""
+                        }) { Text("+ Create collection") }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { collectionTargetPost = null }) { Text("Done") }
+            }
+        )
     }
 
     // Comments Bottom Sheet with Gemini AI suggested replies
@@ -473,7 +690,13 @@ private fun FeedPostCard(
     onDoubleTapLike: () -> Unit,
     onOpenComments: () -> Unit,
     onShare: () -> Unit,
+    onSendToChat: () -> Unit = {},
+    onAddToCollection: () -> Unit = {},
     onToggleSave: () -> Unit,
+    onEdit: () -> Unit = {},
+    onTogglePin: () -> Unit = {},
+    onHide: () -> Unit = {},
+    onNotInterested: () -> Unit = {},
     onReport: () -> Unit,
     onDelete: () -> Unit,
     onOpenAuthor: () -> Unit
@@ -532,10 +755,29 @@ private fun FeedPostCard(
                     if (post.authorVerified) {
                         VerifiedBadge(size = 13.dp)
                     }
+                    if (post.pinned) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                "PINNED",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                 }
-                if (post.location.isNotBlank()) {
+                if (post.location.isNotBlank() || post.collaboratorUsername.isNotBlank()) {
                     Text(
-                        text = post.location,
+                        text = buildString {
+                            if (post.location.isNotBlank()) append(post.location)
+                            if (post.collaboratorUsername.isNotBlank()) {
+                                if (isNotEmpty()) append(" · ")
+                                append("with @${post.collaboratorUsername}")
+                            }
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -569,6 +811,51 @@ private fun FeedPostCard(
                             onToggleSave()
                         }
                     )
+                    DropdownMenuItem(
+                        text = { Text("Add to collection") },
+                        onClick = {
+                            menuExpanded = false
+                            onAddToCollection()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Send to chat") },
+                        onClick = {
+                            menuExpanded = false
+                            onSendToChat()
+                        }
+                    )
+                    if (isOwnPost) {
+                        DropdownMenuItem(
+                            text = { Text("Edit post") },
+                            onClick = {
+                                menuExpanded = false
+                                onEdit()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (post.pinned) "Unpin post" else "Pin to top") },
+                            onClick = {
+                                menuExpanded = false
+                                onTogglePin()
+                            }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("Not interested") },
+                            onClick = {
+                                menuExpanded = false
+                                onNotInterested()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Hide post") },
+                            onClick = {
+                                menuExpanded = false
+                                onHide()
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Report post") },
                         leadingIcon = { Icon(Icons.Outlined.Flag, contentDescription = null) },
@@ -932,6 +1219,15 @@ fun CommentsBottomSheet(
                                         modifier = Modifier.clickable {
                                             replyTargetId = comment.id
                                             draftText = "@${comment.authorUsername} "
+                                        }
+                                    )
+                                    val commentLiked = viewModel.uid in comment.likedBy
+                                    Text(
+                                        text = if (comment.likesCount > 0) "♥ ${comment.likesCount}" else if (commentLiked) "♥ Liked" else "Like",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (commentLiked) FriendsBookColors.Accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.clickable {
+                                            viewModel.toggleCommentLike(post.id, comment)
                                         }
                                     )
                                 }

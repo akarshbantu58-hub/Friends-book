@@ -87,19 +87,26 @@ import com.example.ui.components.LiquidGlassContainer
 import com.example.ui.components.TabletLiquidGlassSidebar
 import com.example.ui.components.TabletNavDestination
 import com.example.ui.components.isDarkSurface
+import com.example.ui.screens.ActivityAndSessionsScreen
+import com.example.ui.screens.AdminDashboardScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateScreen
+import com.example.ui.screens.CreatorDashboardScreen
 import com.example.ui.screens.DirectMessagesScreen
 import com.example.ui.screens.ExploreScreen
+import com.example.ui.screens.FollowersFollowingScreen
 import com.example.ui.screens.GuestShellScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IncomingCallOverlay
+import com.example.ui.screens.LegalAndHelpScreen
 import com.example.ui.screens.LiveCallScreen
 import com.example.ui.screens.MinimizedCallBanner
 import com.example.ui.screens.NotificationsScreen
+import com.example.ui.screens.OtherUserProfileScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReelsScreen
+import com.example.ui.screens.SavedCollectionsScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.FriendsBookTheme
@@ -134,6 +141,13 @@ private sealed interface OverlayRoute {
     data object Notifications : OverlayRoute
     data class Messages(val conversationId: String? = null) : OverlayRoute
     data class Settings(val section: String = "menu") : OverlayRoute
+    data class OtherUserProfile(val userId: String) : OverlayRoute
+    data class Connections(val initialTab: Int = 0) : OverlayRoute
+    data object SavedCollections : OverlayRoute
+    data object CreatorDashboard : OverlayRoute
+    data object AdminDashboard : OverlayRoute
+    data object Activity : OverlayRoute
+    data class Legal(val topic: String) : OverlayRoute
 }
 
 @Composable
@@ -484,9 +498,29 @@ private fun FriendsBookAuthenticatedShell(
                                 )
                             }
                             is OverlayRoute.Notifications -> {
+                                val postsState by viewModel.publicPosts.collectAsStateWithLifecycle()
+                                val allPublicPosts = (postsState as? UiState.Success)?.data ?: emptyList()
                                 NotificationsScreen(
                                     viewModel = viewModel,
-                                    onBack = { overlay = OverlayRoute.None }
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onOpenUser = { uid ->
+                                        if (uid == viewModel.uid) {
+                                            overlay = OverlayRoute.None
+                                            currentTab = MainTab.PROFILE
+                                        } else {
+                                            overlay = OverlayRoute.OtherUserProfile(uid)
+                                        }
+                                    },
+                                    onOpenPost = { postId ->
+                                        allPublicPosts.firstOrNull { it.id == postId }?.let { post ->
+                                            commentModalPost = post
+                                        }
+                                    },
+                                    onOpenConversation = { convId ->
+                                        pendingConversationId = convId
+                                        overlay = OverlayRoute.None
+                                        currentTab = MainTab.MESSAGES
+                                    }
                                 )
                             }
                             is OverlayRoute.Messages -> {
@@ -501,7 +535,71 @@ private fun FriendsBookAuthenticatedShell(
                                     viewModel = viewModel,
                                     initialSection = active.section,
                                     onBack = { overlay = OverlayRoute.None },
-                                    onSignedOut = onSignedOut
+                                    onSignedOut = onSignedOut,
+                                    onOpenCreatorDashboard = { overlay = OverlayRoute.CreatorDashboard },
+                                    onOpenCollections = { overlay = OverlayRoute.SavedCollections },
+                                    onOpenActivity = { overlay = OverlayRoute.Activity },
+                                    onOpenAdminDashboard = { overlay = OverlayRoute.AdminDashboard },
+                                    onOpenLegal = { topic -> overlay = OverlayRoute.Legal(topic) }
+                                )
+                            }
+                            is OverlayRoute.OtherUserProfile -> {
+                                OtherUserProfileScreen(
+                                    targetUserId = active.userId,
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onMessageUser = { convId ->
+                                        pendingConversationId = convId
+                                        overlay = OverlayRoute.None
+                                        currentTab = MainTab.MESSAGES
+                                    },
+                                    onOpenPostComments = { post -> commentModalPost = post }
+                                )
+                            }
+                            is OverlayRoute.Connections -> {
+                                FollowersFollowingScreen(
+                                    initialTab = active.initialTab,
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onOpenUser = { uid ->
+                                        if (uid == viewModel.uid) {
+                                            overlay = OverlayRoute.None
+                                            currentTab = MainTab.PROFILE
+                                        } else {
+                                            overlay = OverlayRoute.OtherUserProfile(uid)
+                                        }
+                                    }
+                                )
+                            }
+                            is OverlayRoute.SavedCollections -> {
+                                SavedCollectionsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onOpenPostComments = { post -> commentModalPost = post }
+                                )
+                            }
+                            is OverlayRoute.CreatorDashboard -> {
+                                CreatorDashboardScreen(
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None }
+                                )
+                            }
+                            is OverlayRoute.AdminDashboard -> {
+                                AdminDashboardScreen(
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None }
+                                )
+                            }
+                            is OverlayRoute.Activity -> {
+                                ActivityAndSessionsScreen(
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None }
+                                )
+                            }
+                            is OverlayRoute.Legal -> {
+                                LegalAndHelpScreen(
+                                    topic = active.topic,
+                                    onBack = { overlay = OverlayRoute.Settings("menu") }
                                 )
                             }
                             is OverlayRoute.None -> {
@@ -522,7 +620,7 @@ private fun FriendsBookAuthenticatedShell(
                                                 if (uid == viewModel.uid) {
                                                     currentTab = MainTab.PROFILE
                                                 } else {
-                                                    currentTab = MainTab.MESSAGES
+                                                    overlay = OverlayRoute.OtherUserProfile(uid)
                                                 }
                                             }
                                         )
@@ -530,7 +628,7 @@ private fun FriendsBookAuthenticatedShell(
                                             viewModel = viewModel,
                                             onOpenUserProfile = { uid ->
                                                 if (uid == viewModel.uid) currentTab = MainTab.PROFILE
-                                                else currentTab = MainTab.MESSAGES
+                                                else overlay = OverlayRoute.OtherUserProfile(uid)
                                             },
                                             onOpenPostComments = { post -> commentModalPost = post }
                                         )
@@ -539,6 +637,7 @@ private fun FriendsBookAuthenticatedShell(
                                             onOpenCreateReel = { overlay = OverlayRoute.Create("reel") },
                                             onOpenAuthor = { uid ->
                                                 if (uid == viewModel.uid) currentTab = MainTab.PROFILE
+                                                else overlay = OverlayRoute.OtherUserProfile(uid)
                                             }
                                         )
                                         MainTab.MESSAGES -> DirectMessagesScreen(
@@ -557,7 +656,10 @@ private fun FriendsBookAuthenticatedShell(
                                             onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
                                             onOpenSettings = { overlay = OverlayRoute.Settings("menu") },
                                             onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
-                                            onOpenPostComments = { post -> commentModalPost = post }
+                                            onOpenPostComments = { post -> commentModalPost = post },
+                                            onOpenConnections = { initialTab -> overlay = OverlayRoute.Connections(initialTab) },
+                                            onOpenCreatorDashboard = { overlay = OverlayRoute.CreatorDashboard },
+                                            onOpenCollections = { overlay = OverlayRoute.SavedCollections }
                                         )
                                     }
                                 }

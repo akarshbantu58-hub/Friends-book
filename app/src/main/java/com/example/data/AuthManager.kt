@@ -455,6 +455,50 @@ fun deleteFriendsAccount(
     }
 }
 
+fun changeFriendsPassword(
+    currentPassword: String,
+    newPassword: String,
+    confirmPassword: String,
+    scope: CoroutineScope,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+    inFlightGuard: AtomicBoolean
+): Job? {
+    if (currentPassword.isBlank()) {
+        onError("Enter your current password.")
+        return null
+    }
+    validateFriendsPassword(newPassword, confirmPassword)?.let {
+        onError(it)
+        return null
+    }
+    if (currentPassword == newPassword) {
+        onError("New password must be different from your current password.")
+        return null
+    }
+    if (!inFlightGuard.compareAndSet(false, true)) return null
+    return scope.launch {
+        try {
+            val user = Firebase.auth.currentUser
+                ?: throw IllegalStateException("No active Friends Account session.")
+            val email = user.email?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("This account does not have an email address linked.")
+            val credential = EmailAuthProvider.getCredential(email, currentPassword)
+            user.reauthenticate(credential).await()
+            user.updatePassword(newPassword).await()
+            Log.i(AUTH_TAG, "Friends Account password updated successfully.")
+            onSuccess()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e(AUTH_TAG, "Friends Account password change failed.", error)
+            onError(authErrorMessage(error))
+        } finally {
+            inFlightGuard.set(false)
+        }
+    }
+}
+
 fun signOutFromFriendsBook(
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {},

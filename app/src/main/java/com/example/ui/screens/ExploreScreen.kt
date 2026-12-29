@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -18,14 +17,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material3.Icon
@@ -82,12 +86,22 @@ fun ExploreScreen(
     val myFollows by viewModel.myFollows.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val aiSearchIdeas by viewModel.aiSearchIdeasState.collectAsStateWithLifecycle()
+    val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
 
     var query by remember { mutableStateOf("") }
     var activeTag by remember { mutableStateOf<String?>(null) }
+    var activeCategory by remember { mutableStateOf("All") } // All | Photos | Reels | Audio | Creators
 
-    val posts = (feedState as? UiState.Success)?.data ?: emptyList()
-    val followingIds = remember(myFollows) { myFollows.map { it.followingId }.toSet() }
+    val rawPosts = (feedState as? UiState.Success)?.data ?: emptyList()
+    val posts = remember(rawPosts, privateSettings) {
+        rawPosts.filter { post ->
+            post.userId !in privateSettings.blockedUserIds &&
+                post.userId !in privateSettings.mutedUserIds &&
+                post.id !in privateSettings.hiddenPostIds &&
+                post.id !in privateSettings.notInterestedPostIds
+        }
+    }
+    val followingIds = remember(myFollows) { myFollows.filter { it.status == "active" }.map { it.followingId }.toSet() }
 
     val trendingTags = remember(posts) {
         val counts = mutableMapOf<String, Int>()
@@ -99,35 +113,63 @@ fun ExploreScreen(
         fromPosts.ifEmpty { listOf("ceramics", "architecture", "coffee", "goldenhour", "botanicals") }
     }
 
-    val filteredPosts = remember(posts, query, activeTag) {
+    val audioTracks = remember(posts, query) {
+        val counts = mutableMapOf<String, Int>()
+        posts.forEach { p ->
+            val track = p.audioTitle.ifBlank { if (p.mediaType == "reel") "Original audio • ${p.authorUsername}" else "" }
+            if (track.isNotBlank()) counts[track] = (counts[track] ?: 0) + 1
+        }
+        val q = query.trim()
+        counts.entries
+            .filter { q.isEmpty() || it.key.contains(q, ignoreCase = true) }
+            .sortedByDescending { it.value }
+            .map { it.key to it.value }
+            .take(12)
+    }
+
+    val trendingReels = remember(posts) {
+        posts.filter { it.mediaType == "reel" }
+            .sortedByDescending { it.likesCount * 2 + it.commentsCount + it.viewsCount }
+            .take(8)
+    }
+
+    val filteredPosts = remember(posts, query, activeTag, activeCategory) {
         posts.filter { post ->
+            val catOk = when (activeCategory) {
+                "Photos" -> post.mediaType != "reel"
+                "Reels" -> post.mediaType == "reel"
+                else -> true
+            }
             val tagOk = activeTag == null || post.hashtags.any { it.equals(activeTag, ignoreCase = true) }
             val q = query.trim()
             val queryOk = q.isEmpty() ||
                 post.caption.contains(q, ignoreCase = true) ||
                 post.authorUsername.contains(q, ignoreCase = true) ||
                 post.location.contains(q, ignoreCase = true) ||
+                post.audioTitle.contains(q, ignoreCase = true) ||
                 post.hashtags.any { it.contains(q, ignoreCase = true) }
-            tagOk && queryOk
+            catOk && tagOk && queryOk
         }
     }
 
-    val suggestedStudios = remember(profiles, query, viewModel.uid) {
-        profiles.filter { it.userId != viewModel.uid }
-            .filter {
-                val q = query.trim()
-                q.isEmpty() ||
-                    it.username.contains(q, ignoreCase = true) ||
-                    it.displayName.contains(q, ignoreCase = true)
-            }
-            .take(6)
+    val suggestedStudios = remember(profiles, query, viewModel.uid, privateSettings) {
+        profiles.filter {
+            it.userId != viewModel.uid &&
+                it.userId !in privateSettings.blockedUserIds &&
+                !it.suspended
+        }.filter {
+            val q = query.trim()
+            q.isEmpty() ||
+                it.username.contains(q, ignoreCase = true) ||
+                it.displayName.contains(q, ignoreCase = true) ||
+                it.category.contains(q, ignoreCase = true)
+        }.take(if (activeCategory == "Creators") 16 else 6)
     }
 
     AdaptiveDiagonalBackground {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isWide = maxWidth >= 600.dp
 
-            // Scrollable content behind floating glass search header
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -142,7 +184,7 @@ fun ExploreScreen(
                         .padding(
                             start = if (isWide) FriendsBookSpacing.GutterXl else FriendsBookSpacing.PageMargin,
                             end = if (isWide) FriendsBookSpacing.GutterXl else FriendsBookSpacing.PageMargin,
-                            top = 128.dp,
+                            top = 166.dp,
                             bottom = 112.dp
                         ),
                     verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterLg)
@@ -218,8 +260,126 @@ fun ExploreScreen(
                         }
                     }
 
-                    // Featured Studios Glass Card
-                    if (suggestedStudios.isNotEmpty()) {
+                    // Audio Search Results Tab
+                    if (activeCategory == "Audio") {
+                        LiquidGlassContainer(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = FriendsBookRadius.Lg,
+                            hazeState = hazeState,
+                            blurRadius = 24.dp,
+                            lightAlpha = 0.78f,
+                            darkAlpha = 0.72f
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(FriendsBookSpacing.GutterLg),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Audio tracks", style = fb.text.titleMd, color = colors.onSurface)
+                                if (audioTracks.isEmpty()) {
+                                    Text(
+                                        "No audio tracks found yet.",
+                                        style = fb.text.bodySm,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                } else {
+                                    audioTracks.forEach { (title, count) ->
+                                        val isSaved = title in privateSettings.savedAudioTitles
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable { query = title }
+                                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.primary.copy(alpha = 0.14f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.MusicNote,
+                                                    contentDescription = null,
+                                                    tint = colors.primary
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = title,
+                                                    style = fb.text.labelLg,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "$count reel${if (count == 1) "" else "s"}",
+                                                    style = fb.text.bodySm,
+                                                    color = colors.onSurfaceVariant
+                                                )
+                                            }
+                                            IconButton(onClick = { viewModel.toggleSaveAudio(title) }) {
+                                                Icon(
+                                                    imageVector = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                                    contentDescription = if (isSaved) "Remove saved audio" else "Save audio",
+                                                    tint = if (isSaved) colors.primary else colors.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Trending Reels Carousel
+                    if (trendingReels.isNotEmpty() && (activeCategory == "All" || activeCategory == "Reels") && query.isEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)) {
+                            Text("Trending Reels", style = fb.text.titleMd, color = colors.onSurface)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                            ) {
+                                trendingReels.forEach { reel ->
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 132.dp, height = 200.dp)
+                                            .clip(FriendsBookRadius.Lg)
+                                            .background(colors.surfaceContainerHigh)
+                                            .clickable { onOpenPostComments(reel) }
+                                    ) {
+                                        MediaImage(
+                                            mediaKeyOrUrl = reel.mediaUrls.firstOrNull().orEmpty(),
+                                            contentDescription = reel.caption,
+                                            filterName = reel.filterName,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomStart)
+                                                .fillMaxWidth()
+                                                .background(FriendsBookColors.LightInverseSurface.copy(alpha = 0.6f))
+                                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = "@${reel.authorUsername}",
+                                                style = fb.text.labelSm,
+                                                color = FriendsBookColors.LightInverseOnSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Featured Creators Card
+                    if (suggestedStudios.isNotEmpty() && (activeCategory == "All" || activeCategory == "Creators")) {
                         LiquidGlassContainer(
                             modifier = Modifier.fillMaxWidth(),
                             shape = FriendsBookRadius.Lg,
@@ -243,7 +403,7 @@ fun ExploreScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Featured Studios",
+                                        text = if (activeCategory == "Creators") "Creators" else "Featured Creators",
                                         style = fb.text.titleMd,
                                         color = colors.onSurface
                                     )
@@ -277,7 +437,7 @@ fun ExploreScreen(
                                     }
                                 } else {
                                     Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)) {
-                                        suggestedStudios.take(4).forEach { creator ->
+                                        suggestedStudios.take(if (activeCategory == "Creators") 16 else 4).forEach { creator ->
                                             StudioCreatorCard(
                                                 profile = creator,
                                                 isFollowing = followingIds.contains(creator.userId),
@@ -294,39 +454,41 @@ fun ExploreScreen(
                         }
                     }
 
-                    // Varied-size bento media grid
-                    if (filteredPosts.isEmpty()) {
-                        EmptyStateView(
-                            icon = Icons.Outlined.Search,
-                            title = "Nothing matches yet",
-                            subtitle = "Try another keyword or clear your hashtag filter to discover posts."
-                        )
-                    } else if (isWide) {
-                        BentoExploreGrid(
-                            posts = filteredPosts,
-                            hazeState = hazeState,
-                            onTileClick = onOpenPostComments
-                        )
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)) {
-                            filteredPosts.chunked(2).forEach { rowPosts ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(190.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
-                                ) {
-                                    rowPosts.forEach { post ->
-                                        ExplorePostTile(
-                                            post = post,
-                                            hazeState = hazeState,
-                                            onClick = { onOpenPostComments(post) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                        )
+                    // Bento Media Grid
+                    if (activeCategory != "Audio" && activeCategory != "Creators") {
+                        if (filteredPosts.isEmpty()) {
+                            EmptyStateView(
+                                icon = Icons.Outlined.Search,
+                                title = "Nothing matches yet",
+                                subtitle = "Try another keyword or clear your hashtag filter to discover posts."
+                            )
+                        } else if (isWide) {
+                            BentoExploreGrid(
+                                posts = filteredPosts,
+                                hazeState = hazeState,
+                                onTileClick = onOpenPostComments
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)) {
+                                filteredPosts.chunked(2).forEach { rowPosts ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(190.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                                    ) {
+                                        rowPosts.forEach { post ->
+                                            ExplorePostTile(
+                                                post = post,
+                                                hazeState = hazeState,
+                                                onClick = { onOpenPostComments(post) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .fillMaxHeight()
+                                            )
+                                        }
+                                        if (rowPosts.size == 1) Spacer(Modifier.weight(1f))
                                     }
-                                    if (rowPosts.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -334,7 +496,7 @@ fun ExploreScreen(
                 }
             }
 
-            // Sticky Floating Glass Search Bar + Trending Chips
+            // Sticky Floating Glass Search Bar + Category Pills + Hashtag Chips
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -344,7 +506,7 @@ fun ExploreScreen(
                         horizontal = if (isWide) FriendsBookSpacing.GutterXl else FriendsBookSpacing.PageMargin,
                         vertical = FriendsBookSpacing.GutterMd
                     ),
-                verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterMd)
+                verticalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -380,7 +542,7 @@ fun ExploreScreen(
                             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (query.isEmpty()) {
                                     Text(
-                                        text = "Search creators, #stoneware, or studios...",
+                                        text = "Search creators, #tags, or audio...",
                                         style = fb.text.bodyMd,
                                         color = colors.onSurfaceVariant,
                                         maxLines = 1,
@@ -435,6 +597,23 @@ fun ExploreScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
+                    }
+                }
+
+                // Category filter pills
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(FriendsBookSpacing.GutterSm)
+                ) {
+                    listOf("All", "Photos", "Reels", "Audio", "Creators").forEach { category ->
+                        ExploreGlassChip(
+                            label = category,
+                            selected = activeCategory == category,
+                            hazeState = hazeState,
+                            onClick = { activeCategory = category }
+                        )
                     }
                 }
 
@@ -697,7 +876,7 @@ private fun StudioCreatorCard(
                     if (profile.verified) VerifiedBadge(size = 12.dp)
                 }
                 Text(
-                    text = profile.displayName,
+                    text = profile.category.ifBlank { profile.displayName },
                     style = fb.text.bodySm,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,

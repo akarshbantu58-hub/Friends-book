@@ -96,6 +96,12 @@ fun CreateScreen(
     var audioTitle by remember { mutableStateOf("") }
     var stickerText by remember { mutableStateOf("") }
     var highlightTitle by remember { mutableStateOf("") }
+    var pollQuestion by remember { mutableStateOf("") }
+    var pollOptionA by remember { mutableStateOf("Yes") }
+    var pollOptionB by remember { mutableStateOf("No") }
+    var questionPrompt by remember { mutableStateOf("") }
+    var mentionUsername by remember { mutableStateOf("") }
+    var linkUrl by remember { mutableStateOf("") }
     var visibility by remember { mutableStateOf("public") }
     var aiTopic by remember { mutableStateOf("") }
     var showDraftsDialog by remember { mutableStateOf(false) }
@@ -194,7 +200,7 @@ fun CreateScreen(
                 enabled = !isEncodingMedia,
                 onClick = {
                     if (mode == "story") {
-                        viewModel.publishStory(
+                        viewModel.publishStoryRich(
                             mediaType = "photo",
                             mediaKey = selectedMediaKey,
                             caption = caption,
@@ -202,6 +208,12 @@ fun CreateScreen(
                             backgroundHex = "#1D1D1F",
                             highlightTitle = highlightTitle,
                             visibility = if (visibility == "public") "public" else "close_friends",
+                            pollQuestion = pollQuestion,
+                            pollOptionA = pollOptionA,
+                            pollOptionB = pollOptionB,
+                            questionPrompt = questionPrompt,
+                            mentionUsername = mentionUsername,
+                            linkUrl = linkUrl,
                             onComplete = {
                                 viewModel.resetAiComposerStates()
                                 onPublished()
@@ -537,6 +549,58 @@ fun CreateScreen(
                         value = highlightTitle,
                         onValueChange = { highlightTitle = it },
                         label = { Text("Save to Highlight (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("Interactive Story Stickers", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(
+                        value = pollQuestion,
+                        onValueChange = { if (it.length <= 120) pollQuestion = it },
+                        label = { Text("Poll question (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (pollQuestion.isNotBlank()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = pollOptionA,
+                                onValueChange = { if (it.length <= 40) pollOptionA = it },
+                                label = { Text("Option A") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = pollOptionB,
+                                onValueChange = { if (it.length <= 40) pollOptionB = it },
+                                label = { Text("Option B") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = questionPrompt,
+                        onValueChange = { if (it.length <= 120) questionPrompt = it },
+                        label = { Text("Question box prompt (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = mentionUsername,
+                        onValueChange = { if (it.length <= 40) mentionUsername = it },
+                        label = { Text("Mention @username (optional)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = linkUrl,
+                        onValueChange = { if (it.length <= 240) linkUrl = it },
+                        label = { Text("HTTPS Link sticker (optional)") },
+                        supportingText = { Text("Only https:// links are allowed for safety") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()

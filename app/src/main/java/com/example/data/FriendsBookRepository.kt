@@ -17,22 +17,40 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
-class FriendsBookRepository(private val db: FirebaseFirestore) {
+class FriendsBookRepository(internal val db: FirebaseFirestore) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
+        getFirestore(context) ?: FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
     )
 
     companion object {
+        @Volatile
+        private var cacheConfigured = false
+
         fun getFirestore(context: Context): FirebaseFirestore? = try {
-            FirebaseFirestore.getInstance(
+            val instance = FirebaseFirestore.getInstance(
                 context.applicationContext.getString(R.string.firestore_database_id)
             )
+            if (!cacheConfigured) {
+                synchronized(this) {
+                    if (!cacheConfigured) {
+                        runCatching {
+                            instance.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                                .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                                .build()
+                        }
+                        cacheConfigured = true
+                    }
+                }
+            }
+            instance
         } catch (_: Exception) {
             null
         } catch (_: LinkageError) {
@@ -40,13 +58,13 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    private val auth = Firebase.auth
+    internal val auth = Firebase.auth
 
-    private fun requireUserId(): String =
+    internal fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("Please sign in to your Friends Account to continue.")
 
-    private fun <T> Flow<T>.handleStreamError(uid: String, path: String, op: OperationType): Flow<T> =
+    internal fun <T> Flow<T>.handleStreamError(uid: String, path: String, op: OperationType): Flow<T> =
         this.catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
