@@ -95,9 +95,9 @@ internal fun authErrorMessageForCode(code: String?, fallback: String? = null): S
             "Your session expired. Log out and log back in, then try again."
         "ERROR_REQUIRES_RECENT_LOGIN" -> "Please enter your current password to confirm this action."
         "ERROR_OPERATION_NOT_ALLOWED" ->
-            "Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication → Sign-in method."
+            "Email/Password sign-in is disabled in Firebase Console for project gen-lang-client-0407823988. Open Authentication → Sign-in method → Email/Password, turn it ON, and click Save."
         "ERROR_CONFIGURATION_NOT_FOUND", "CONFIGURATION_NOT_FOUND" ->
-            "Firebase Authentication is not configured yet in Firebase Console. Enable Authentication → Sign-in method → Email/Password."
+            "Firebase Authentication is not configured yet in Firebase Console for project gen-lang-client-0407823988. Open Authentication → Sign-in method → Email/Password, turn it ON, and click Save."
         "ERROR_TOO_MANY_REQUESTS" ->
             "Too many requests. Wait a few minutes, check your Spam/Junk folder, and try again."
         "ERROR_QUOTA_EXCEEDED" ->
@@ -136,7 +136,7 @@ internal fun authErrorMessageForCode(code: String?, fallback: String? = null): S
                 "quota" in lower ->
                     "Firebase email sending quota exceeded for today. Try again later or check your Firebase Console quota."
                 "operation_not_allowed" in lower || "sign-in provider is disabled" in lower ->
-                    "Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication → Sign-in method."
+                    "Email/Password sign-in is disabled in Firebase Console for project gen-lang-client-0407823988. Open Authentication → Sign-in method → Email/Password, turn it ON, and click Save."
                 "network" in lower ->
                     "Network error. Check your internet connection and try again."
                 normalizedFallback.isNotBlank() -> normalizedFallback

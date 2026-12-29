@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AiCaptionResult
 import com.example.data.AiUiState
 import com.example.data.AppPreferences
+import com.example.data.CallSession
 import com.example.data.ChatMessage
 import com.example.data.Comment
 import com.example.data.Conversation
@@ -24,12 +25,15 @@ import com.example.data.UserPrivateSettings
 import com.example.data.UserProfile
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -170,6 +174,39 @@ class FriendsBookViewModel(
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val incomingCalls: StateFlow<List<CallSession>> =
+        repository.observeIncomingCalls(uid)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    private val _activeCallId = MutableStateFlow<String?>(null)
+    val activeCallId: StateFlow<String?> = _activeCallId.asStateFlow()
+
+    private val _isCallMinimized = MutableStateFlow(false)
+    val isCallMinimized: StateFlow<Boolean> = _isCallMinimized.asStateFlow()
+
+    private val loggedCallIds = mutableSetOf<String>()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeCall: StateFlow<CallSession?> =
+        _activeCallId.flatMapLatest { callId ->
+            if (callId.isNullOrBlank()) flowOf(null)
+            else repository.observeCall(uid, callId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    emit(null)
+                }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
     val notifications: StateFlow<List<NotificationItem>> =
         repository.observeNotifications(uid)
@@ -608,11 +645,156 @@ class FriendsBookViewModel(
         conversation: Conversation,
         text: String,
         messageType: String = "text",
-        replyToText: String? = null
+        replyToText: String? = null,
+        mediaKey: String? = null
     ) {
         viewModelScope.launch {
-            repository.sendMessage(conversation, activeProfile(), text, messageType, replyToText)
-                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't send message." }
+            repository.sendMessage(
+                conversation = conversation,
+                actor = activeProfile(),
+                text = text,
+                messageType = messageType,
+                replyToText = replyToText,
+                mediaKey = mediaKey
+            ).onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "Couldn't send message."
+            }
+        }
+    }
+
+    fun markConversationRead(conversationId: String, messages: List<ChatMessage>) {
+        viewModelScope.launch {
+            repository.markConversationRead(conversationId, messages)
+        }
+    }
+
+    fun setTyping(conversationId: String, isTyping: Boolean) {
+        viewModelScope.launch {
+            repository.setTyping(conversationId, isTyping)
+        }
+    }
+
+    fun startCall(
+        calleeId: String,
+        calleeUsername: String,
+        conversationId: String?,
+        callType: String
+    ) {
+        viewModelScope.launch {
+            repository.createCall(
+                caller = activeProfile(),
+                calleeId = calleeId,
+                calleeUsername = calleeUsername,
+                conversationId = conversationId,
+                callType = callType
+            ).onSuccess { session ->
+                _isCallMinimized.value = false
+                _activeCallId.value = session.id
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "Couldn't start call."
+            }
+        }
+    }
+
+    fun acceptIncomingCall(call: CallSession) {
+        _isCallMinimized.value = false
+        _activeCallId.value = call.id
+        viewModelScope.launch {
+            repository.acceptCall(call.id)
+                .onFailure { e ->
+                    _activeCallId.value = null
+                    _statusMessage.value = e.localizedMessage ?: "Couldn't answer call."
+                }
+        }
+    }
+
+    fun declineIncomingCall(call: CallSession) {
+        viewModelScope.launch {
+            repository.updateCallStatus(call.id, "declined")
+            logCallOnce(call, "declined", 0)
+            if (_activeCallId.value == call.id) {
+                _activeCallId.value = null
+                _isCallMinimized.value = false
+            }
+        }
+    }
+
+    fun minimizeActiveCall() {
+        if (_activeCallId.value != null) {
+            _isCallMinimized.value = true
+        }
+    }
+
+    fun restoreActiveCall() {
+        _isCallMinimized.value = false
+    }
+
+    fun markActiveCallMissed() {
+        val current = activeCall.value ?: return
+        if (current.status != "ringing") return
+        viewModelScope.launch {
+            repository.updateCallStatus(current.id, "missed")
+            logCallOnce(current, "missed", 0)
+        }
+    }
+
+    fun endActiveCall(elapsedSeconds: Int = 0) {
+        val current = activeCall.value
+        val callId = _activeCallId.value ?: return
+        val nextStatus = when {
+            current?.status == "ringing" && current.calleeId == uid -> "declined"
+            current?.status == "ringing" && current.callerId == uid -> "missed"
+            else -> "ended"
+        }
+        val computedDuration = if (nextStatus == "ended") {
+            if (elapsedSeconds > 0) elapsedSeconds
+            else current?.answeredAt?.toDate()?.time?.let { answered ->
+                ((System.currentTimeMillis() - answered) / 1000L).toInt().coerceAtLeast(0)
+            } ?: 0
+        } else 0
+        viewModelScope.launch {
+            repository.updateCallStatus(callId, nextStatus)
+            if (current != null) {
+                logCallOnce(current, nextStatus, computedDuration)
+            }
+        }
+        _activeCallId.value = null
+        _isCallMinimized.value = false
+    }
+
+    fun dismissActiveCallOverlay() {
+        _activeCallId.value = null
+        _isCallMinimized.value = false
+    }
+
+    private suspend fun logCallOnce(call: CallSession, status: String, durationSeconds: Int) {
+        if (call.conversationId.isBlank()) return
+        synchronized(loggedCallIds) {
+            if (!loggedCallIds.add(call.id)) return
+        }
+        repository.logCallEvent(
+            conversationId = call.conversationId,
+            memberUids = call.memberUids,
+            actor = activeProfile(),
+            callType = call.callType,
+            status = status,
+            durationSeconds = durationSeconds
+        )
+    }
+
+    fun deleteConversation(conversationId: String) {
+        viewModelScope.launch {
+            repository.deleteConversation(conversationId)
+                .onSuccess { _statusMessage.value = "Conversation deleted" }
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't delete conversation." }
+        }
+    }
+
+    fun updateActiveCallMedia(muted: Boolean, cameraOn: Boolean) {
+        val current = activeCall.value ?: return
+        val isCaller = current.callerId == uid
+        viewModelScope.launch {
+            repository.updateCallMediaState(current.id, isCaller, muted, cameraOn)
         }
     }
 
@@ -648,10 +830,11 @@ class FriendsBookViewModel(
         bio: String,
         website: String,
         privateAccount: Boolean,
+        avatarUrl: String? = null,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
-            repository.updateProfile(username, displayName, bio, website, privateAccount)
+            repository.updateProfile(username, displayName, bio, website, privateAccount, avatarUrl)
                 .onSuccess {
                     _statusMessage.value = "Profile updated"
                     onSuccess()

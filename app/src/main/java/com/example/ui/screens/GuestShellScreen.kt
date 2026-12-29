@@ -32,11 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -113,8 +115,8 @@ private enum class GuestTab(
 ) {
     HOME("Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     EXPLORE("Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_explore"),
-    CREATE("Create", Icons.Outlined.AddBox, Icons.Outlined.AddBox, "nav_create"),
     REELS("Reels", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_reels"),
+    MESSAGES("Messages", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_messages"),
     PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.PersonOutline, "nav_profile")
 }
 
@@ -179,8 +181,8 @@ fun GuestShellScreen(
                 val activeDestination = when (currentTab) {
                     GuestTab.HOME -> TabletNavDestination.Home
                     GuestTab.EXPLORE -> TabletNavDestination.Search
-                    GuestTab.CREATE -> TabletNavDestination.Create
                     GuestTab.REELS -> TabletNavDestination.Reels
+                    GuestTab.MESSAGES -> TabletNavDestination.Messages
                     GuestTab.PROFILE -> TabletNavDestination.Profile
                 }
 
@@ -198,8 +200,8 @@ fun GuestShellScreen(
                                 when (dest) {
                                     TabletNavDestination.Home -> currentTab = GuestTab.HOME
                                     TabletNavDestination.Search -> currentTab = GuestTab.EXPLORE
-                                    TabletNavDestination.Create -> overlay = GuestOverlay.CREATE
                                     TabletNavDestination.Reels -> currentTab = GuestTab.REELS
+                                    TabletNavDestination.Messages -> overlay = GuestOverlay.MESSAGES
                                     TabletNavDestination.Profile -> currentTab = GuestTab.PROFILE
                                 }
                             }
@@ -277,7 +279,7 @@ fun GuestShellScreen(
                                             },
                                             onRequestSignIn = onRequestSignIn
                                         )
-                                        GuestTab.CREATE -> Unit
+                                        GuestTab.MESSAGES -> Unit
                                     }
                                 }
                             }
@@ -288,7 +290,7 @@ fun GuestShellScreen(
                                 currentTab = currentTab,
                                 darkStyle = isReelsDarkMode,
                                 onSelectTab = { tab ->
-                                    if (tab == GuestTab.CREATE) overlay = GuestOverlay.CREATE
+                                    if (tab == GuestTab.MESSAGES) overlay = GuestOverlay.MESSAGES
                                     else currentTab = tab
                                 },
                                 modifier = Modifier.align(Alignment.BottomCenter)
@@ -337,12 +339,6 @@ private fun GuestHomeContent(
                 Icon(
                     imageVector = Icons.Outlined.FavoriteBorder,
                     contentDescription = "Notifications"
-                )
-            }
-            IconButton(onClick = onOpenMessages, modifier = Modifier.testTag("guest_messages_button")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.Chat,
-                    contentDescription = "Messages"
                 )
             }
         }

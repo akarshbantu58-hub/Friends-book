@@ -58,12 +58,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.example.data.AiUiState
 import com.example.data.BuiltInMedia
+import com.example.data.MediaCodecUtil
 import com.example.ui.components.HairlineDivider
 import com.example.ui.components.MediaImage
 import com.example.ui.components.PhotoFilters
 import com.example.viewmodel.FriendsBookViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun CreateScreen(
@@ -95,13 +99,28 @@ fun CreateScreen(
     var visibility by remember { mutableStateOf("public") }
     var aiTopic by remember { mutableStateOf("") }
     var showDraftsDialog by remember { mutableStateOf(false) }
+    var isEncodingMedia by remember { mutableStateOf(false) }
+    var mediaEncodeError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    // Zero-permission Android Photo Picker
+    // Zero-permission Android Photo Picker -> compress to cross-device JPEG data URL
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            selectedMediaKey = uri.toString()
+            isEncodingMedia = true
+            mediaEncodeError = null
+            scope.launch {
+                MediaCodecUtil.encodeUriToDataUrl(context, uri, maxDimension = 720, maxRawBytes = 100_000)
+                    .onSuccess { dataUrl ->
+                        selectedMediaKey = dataUrl
+                    }
+                    .onFailure { e ->
+                        mediaEncodeError = e.localizedMessage ?: "Couldn't prepare selected photo."
+                    }
+                isEncodingMedia = false
+            }
         }
     }
 
@@ -172,6 +191,7 @@ fun CreateScreen(
                 }
             }
             TextButton(
+                enabled = !isEncodingMedia,
                 onClick = {
                     if (mode == "story") {
                         viewModel.publishStory(
@@ -207,8 +227,8 @@ fun CreateScreen(
                 modifier = Modifier.testTag("publish_content_button")
             ) {
                 Text(
-                    text = "Share",
-                    color = MaterialTheme.colorScheme.primary,
+                    text = if (isEncodingMedia) "Preparing..." else "Share",
+                    color = if (isEncodingMedia) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                 )
             }
@@ -284,13 +304,29 @@ fun CreateScreen(
                         )
                     }
                 }
+                if (isEncodingMedia) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.45f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                            Text("Optimizing photo for sharing…", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = Color.Black.copy(alpha = 0.65f),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(12.dp)
-                        .clickable {
+                        .clickable(enabled = !isEncodingMedia) {
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
@@ -310,6 +346,14 @@ fun CreateScreen(
                         Text("Gallery", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     }
                 }
+            }
+            if (mediaEncodeError != null) {
+                Text(
+                    text = mediaEncodeError ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
 
             // Built-in studio presets strip

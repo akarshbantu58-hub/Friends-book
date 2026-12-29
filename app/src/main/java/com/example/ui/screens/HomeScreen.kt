@@ -106,7 +106,7 @@ fun HomeScreen(
     viewModel: FriendsBookViewModel,
     onOpenCreate: (mode: String) -> Unit,
     onOpenNotifications: () -> Unit,
-    onOpenMessages: () -> Unit,
+    onOpenMessages: () -> Unit = {},
     onOpenUserProfile: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -117,11 +117,9 @@ fun HomeScreen(
     val likedIds by viewModel.likedPostIds.collectAsStateWithLifecycle()
     val seenStoryIds by viewModel.seenStoryIds.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
-    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
 
     val currentProfile = (profileState as? UiState.Success)?.data
     val unreadNotifCount = notifications.count { !it.read }
-    val unreadDmCount = conversations.count { viewModel.uid in it.unreadBy }
     val savedIds = remember(savedPosts) { savedPosts.map { it.postId }.toSet() }
 
     var activeStory by remember { mutableStateOf<Story?>(null) }
@@ -300,38 +298,6 @@ fun HomeScreen(
                                     .clip(CircleShape)
                                     .background(FriendsBookColors.Accent)
                             )
-                        }
-                    }
-                }
-
-                IconButton(
-                    onClick = onOpenMessages,
-                    modifier = Modifier.testTag("home_messages_button")
-                ) {
-                    Box {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.Send,
-                            contentDescription = "Direct messages",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        if (unreadDmCount > 0) {
-                            Surface(
-                                color = FriendsBookColors.Accent,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(16.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = unreadDmCount.coerceAtMost(9).toString(),
-                                        color = Color(0xFF2B1700),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
                         }
                     }
                 }

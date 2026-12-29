@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -51,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.BuiltInMedia
+import com.example.data.MediaCodecUtil
 import com.example.ui.theme.CloseFriendsGreen
 import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.FriendsBookMotion
@@ -144,7 +148,17 @@ fun StoryAvatar(
         contentAlignment = Alignment.Center
     ) {
         val drawableRes = BuiltInMedia.resolveDrawable(avatarUrl)
-        if (avatarUrl.isNotBlank()) {
+        val dataBitmap = remember(avatarUrl) {
+            if (MediaCodecUtil.isDataImageUrl(avatarUrl)) MediaCodecUtil.decodeDataUrlToBitmap(avatarUrl) else null
+        }
+        if (dataBitmap != null) {
+            Image(
+                bitmap = dataBitmap.asImageBitmap(),
+                contentDescription = "$username profile photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (avatarUrl.isNotBlank() && !MediaCodecUtil.isDataImageUrl(avatarUrl)) {
             val previewPainter = if (LocalInspectionMode.current && drawableRes != null) {
                 painterResource(drawableRes)
             } else {
@@ -183,25 +197,38 @@ fun MediaImage(
     contentScale: ContentScale = ContentScale.Crop
 ) {
     val drawableRes = BuiltInMedia.resolveDrawable(mediaKeyOrUrl)
+    val dataBitmap = remember(mediaKeyOrUrl) {
+        if (MediaCodecUtil.isDataImageUrl(mediaKeyOrUrl)) MediaCodecUtil.decodeDataUrlToBitmap(mediaKeyOrUrl) else null
+    }
     val previewPainter = if (LocalInspectionMode.current && drawableRes != null) {
         painterResource(drawableRes)
     } else {
         null
     }
-    val model: Any = drawableRes ?: mediaKeyOrUrl.ifBlank {
-        BuiltInMedia.resolveDrawable(BuiltInMedia.KEY_COASTAL) ?: ""
-    }
     val colorFilter = PhotoFilters.colorFilterFor(filterName)
 
-    AsyncImage(
-        model = model,
-        contentDescription = contentDescription,
-        placeholder = previewPainter,
-        error = previewPainter,
-        colorFilter = colorFilter,
-        contentScale = contentScale,
-        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
-    )
+    if (dataBitmap != null) {
+        Image(
+            bitmap = dataBitmap.asImageBitmap(),
+            contentDescription = contentDescription,
+            colorFilter = colorFilter,
+            contentScale = contentScale,
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        )
+    } else {
+        val model: Any = drawableRes ?: mediaKeyOrUrl.ifBlank {
+            BuiltInMedia.resolveDrawable(BuiltInMedia.KEY_COASTAL) ?: ""
+        }
+        AsyncImage(
+            model = model,
+            contentDescription = contentDescription,
+            placeholder = previewPainter,
+            error = previewPainter,
+            colorFilter = colorFilter,
+            contentScale = contentScale,
+            modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        )
+    }
 }
 
 @Composable

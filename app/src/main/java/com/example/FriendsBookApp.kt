@@ -20,11 +20,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material.icons.outlined.AddBox
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.Search
@@ -66,6 +67,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -91,6 +94,9 @@ import com.example.ui.screens.DirectMessagesScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.GuestShellScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.IncomingCallOverlay
+import com.example.ui.screens.LiveCallScreen
+import com.example.ui.screens.MinimizedCallBanner
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileScreen
 import com.example.ui.screens.ReelsScreen
@@ -98,6 +104,9 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.FriendsBookColors
 import com.example.ui.theme.FriendsBookTheme
 import com.example.viewmodel.FriendsBookViewModel
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -114,8 +123,8 @@ private enum class MainTab(
 ) {
     HOME("Home", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
     EXPLORE("Explore", Icons.Filled.Search, Icons.Outlined.Search, "nav_explore"),
-    CREATE("Create", Icons.Outlined.AddBox, Icons.Outlined.AddBox, "nav_create"),
     REELS("Reels", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, "nav_reels"),
+    MESSAGES("Messages", Icons.Filled.ChatBubble, Icons.Outlined.ChatBubbleOutline, "nav_messages"),
     PROFILE("Profile", Icons.Filled.Person, Icons.Outlined.PersonOutline, "nav_profile")
 }
 
@@ -372,6 +381,12 @@ private fun FriendsBookAuthenticatedShell(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val isEmailVerified by viewModel.isEmailVerified.collectAsStateWithLifecycle()
+    val incomingCalls by viewModel.incomingCalls.collectAsStateWithLifecycle()
+    val activeCall by viewModel.activeCall.collectAsStateWithLifecycle()
+    val isCallMinimized by viewModel.isCallMinimized.collectAsStateWithLifecycle()
+    val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val unreadDmCount = conversations.count { viewModel.uid in it.unreadBy }
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = when (themeMode) {
         ThemeMode.LIGHT -> false
@@ -391,6 +406,8 @@ private fun FriendsBookAuthenticatedShell(
 
     var currentTab by remember { mutableStateOf(MainTab.HOME) }
     var overlay by remember { mutableStateOf<OverlayRoute>(OverlayRoute.None) }
+    var pendingConversationId by remember { mutableStateOf<String?>(null) }
+    var isChatThreadOpen by remember { mutableStateOf(false) }
     var commentModalPost by remember { mutableStateOf<Post?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -421,8 +438,8 @@ private fun FriendsBookAuthenticatedShell(
                 val activeDestination = when (currentTab) {
                     MainTab.HOME -> TabletNavDestination.Home
                     MainTab.EXPLORE -> TabletNavDestination.Search
-                    MainTab.CREATE -> TabletNavDestination.Create
                     MainTab.REELS -> TabletNavDestination.Reels
+                    MainTab.MESSAGES -> TabletNavDestination.Messages
                     MainTab.PROFILE -> TabletNavDestination.Profile
                 }
 
@@ -432,6 +449,7 @@ private fun FriendsBookAuthenticatedShell(
                             selected = activeDestination,
                             expanded = expandedSidebar,
                             darkStyle = isReelsDarkMode,
+                            messagesBadgeCount = unreadDmCount,
                             footerLabel = activeUsername?.let { "@$it" } ?: "Friends Account",
                             footerSublabel = "Settings & privacy",
                             onFooterClick = { overlay = OverlayRoute.Settings("menu") },
@@ -439,8 +457,8 @@ private fun FriendsBookAuthenticatedShell(
                                 when (dest) {
                                     TabletNavDestination.Home -> currentTab = MainTab.HOME
                                     TabletNavDestination.Search -> currentTab = MainTab.EXPLORE
-                                    TabletNavDestination.Create -> overlay = OverlayRoute.Create("post")
                                     TabletNavDestination.Reels -> currentTab = MainTab.REELS
+                                    TabletNavDestination.Messages -> currentTab = MainTab.MESSAGES
                                     TabletNavDestination.Profile -> currentTab = MainTab.PROFILE
                                 }
                             }
@@ -499,12 +517,12 @@ private fun FriendsBookAuthenticatedShell(
                                             viewModel = viewModel,
                                             onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
                                             onOpenNotifications = { overlay = OverlayRoute.Notifications },
-                                            onOpenMessages = { overlay = OverlayRoute.Messages() },
+                                            onOpenMessages = { currentTab = MainTab.MESSAGES },
                                             onOpenUserProfile = { uid ->
                                                 if (uid == viewModel.uid) {
                                                     currentTab = MainTab.PROFILE
                                                 } else {
-                                                    overlay = OverlayRoute.Messages()
+                                                    currentTab = MainTab.MESSAGES
                                                 }
                                             }
                                         )
@@ -512,7 +530,7 @@ private fun FriendsBookAuthenticatedShell(
                                             viewModel = viewModel,
                                             onOpenUserProfile = { uid ->
                                                 if (uid == viewModel.uid) currentTab = MainTab.PROFILE
-                                                else overlay = OverlayRoute.Messages()
+                                                else currentTab = MainTab.MESSAGES
                                             },
                                             onOpenPostComments = { post -> commentModalPost = post }
                                         )
@@ -523,6 +541,17 @@ private fun FriendsBookAuthenticatedShell(
                                                 if (uid == viewModel.uid) currentTab = MainTab.PROFILE
                                             }
                                         )
+                                        MainTab.MESSAGES -> DirectMessagesScreen(
+                                            viewModel = viewModel,
+                                            initialConversationId = pendingConversationId,
+                                            showBackArrow = false,
+                                            onThreadOpenChange = { isChatThreadOpen = it },
+                                            onBack = {
+                                                pendingConversationId = null
+                                                isChatThreadOpen = false
+                                                currentTab = MainTab.HOME
+                                            }
+                                        )
                                         MainTab.PROFILE -> ProfileScreen(
                                             viewModel = viewModel,
                                             onOpenCreate = { mode -> overlay = OverlayRoute.Create(mode) },
@@ -530,20 +559,23 @@ private fun FriendsBookAuthenticatedShell(
                                             onOpenEditProfile = { overlay = OverlayRoute.Settings("edit_profile") },
                                             onOpenPostComments = { post -> commentModalPost = post }
                                         )
-                                        MainTab.CREATE -> Unit
                                     }
                                 }
                             }
                         }
 
-                        // Floating Liquid Glass mobile bottom dock
-                        if (!useSidebar && overlay is OverlayRoute.None) {
+                        // Floating Liquid Glass mobile bottom dock (auto-hidden inside an open chat thread)
+                        val showMobileDock = !useSidebar &&
+                            overlay is OverlayRoute.None &&
+                            !(currentTab == MainTab.MESSAGES && isChatThreadOpen)
+                        if (showMobileDock) {
                             FriendsBookBottomBar(
                                 currentTab = currentTab,
                                 darkStyle = isReelsDarkMode,
+                                unreadDmCount = unreadDmCount,
                                 onSelectTab = { tab ->
-                                    if (tab == MainTab.CREATE) overlay = OverlayRoute.Create("post")
-                                    else currentTab = tab
+                                    if (tab != MainTab.MESSAGES) isChatThreadOpen = false
+                                    currentTab = tab
                                 },
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
@@ -560,6 +592,66 @@ private fun FriendsBookAuthenticatedShell(
                 onDismiss = { commentModalPost = null }
             )
         }
+
+        // Global incoming call overlay visible on any tab
+        val ringingCall = incomingCalls.firstOrNull()
+        if (ringingCall != null && activeCall == null) {
+            val callerAvatar = publicProfiles.firstOrNull { it.userId == ringingCall.callerId }?.avatarUrl.orEmpty()
+            Box(modifier = Modifier.fillMaxSize()) {
+                IncomingCallOverlay(
+                    call = ringingCall,
+                    callerAvatarUrl = callerAvatar,
+                    onAccept = { viewModel.acceptIncomingCall(ringingCall) },
+                    onDecline = { viewModel.declineIncomingCall(ringingCall) }
+                )
+            }
+        }
+
+        // Fullscreen OR minimized active voice / video call session synced via Firestore
+        activeCall?.let { call ->
+            val partnerUid = if (call.callerId == viewModel.uid) call.calleeId else call.callerId
+            val partnerAvatar = publicProfiles.firstOrNull { it.userId == partnerUid }?.avatarUrl.orEmpty()
+            if (isCallMinimized) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    MinimizedCallBanner(
+                        call = call,
+                        myUid = viewModel.uid,
+                        partnerAvatarUrl = partnerAvatar,
+                        onRestore = { viewModel.restoreActiveCall() },
+                        onEndCall = { elapsed -> viewModel.endActiveCall(elapsed) },
+                        onAutoDismiss = { viewModel.dismissActiveCallOverlay() }
+                    )
+                }
+            } else {
+                Dialog(
+                    onDismissRequest = { viewModel.minimizeActiveCall() },
+                    properties = DialogProperties(
+                        usePlatformDefaultWidth = false,
+                        decorFitsSystemWindows = false
+                    )
+                ) {
+                    LiveCallScreen(
+                        call = call,
+                        myUid = viewModel.uid,
+                        partnerAvatarUrl = partnerAvatar,
+                        onToggleMedia = { muted, cameraOn ->
+                            viewModel.updateActiveCallMedia(muted, cameraOn)
+                        },
+                        onMinimize = {
+                            viewModel.minimizeActiveCall()
+                            if (call.conversationId.isNotBlank()) {
+                                pendingConversationId = call.conversationId
+                                overlay = OverlayRoute.None
+                                currentTab = MainTab.MESSAGES
+                            }
+                        },
+                        onCallTimeoutMissed = { viewModel.markActiveCallMissed() },
+                        onEndCall = { elapsed -> viewModel.endActiveCall(elapsed) },
+                        onAutoDismiss = { viewModel.dismissActiveCallOverlay() }
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -567,10 +659,10 @@ private fun FriendsBookAuthenticatedShell(
 private fun FriendsBookBottomBar(
     currentTab: MainTab,
     darkStyle: Boolean,
+    unreadDmCount: Int = 0,
     onSelectTab: (MainTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isDark = darkStyle || isDarkSurface()
     val activeTint = if (darkStyle) FriendsBookColors.Accent else MaterialTheme.colorScheme.primary
     val inactiveTint = if (darkStyle) {
         Color.White.copy(alpha = 0.72f)
@@ -621,14 +713,35 @@ private fun FriendsBookBottomBar(
                             .testTag(tab.testTag),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = if (selected) activeTint else inactiveTint,
-                            modifier = Modifier
-                                .size(24.dp)
-                                .scale(scale)
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = if (selected) activeTint else inactiveTint,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .scale(scale)
+                            )
+                            if (tab == MainTab.MESSAGES && unreadDmCount > 0) {
+                                Surface(
+                                    color = FriendsBookColors.Accent,
+                                    shape = CircleShape,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 8.dp, y = (-6).dp)
+                                        .size(17.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = unreadDmCount.coerceAtMost(9).toString(),
+                                            color = Color(0xFF2B1700),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

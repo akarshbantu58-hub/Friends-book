@@ -25,8 +25,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -148,12 +150,34 @@ fun ProfileScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            StoryAvatar(
-                                avatarUrl = profile?.avatarUrl ?: "",
-                                username = profile?.username ?: "FB",
-                                size = 82.dp,
-                                hasUnseenStory = stories.any { it.userId == viewModel.uid }
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenEditProfile)
+                            ) {
+                                StoryAvatar(
+                                    avatarUrl = profile?.avatarUrl ?: "",
+                                    username = profile?.username ?: "FB",
+                                    size = 82.dp,
+                                    hasUnseenStory = stories.any { it.userId == viewModel.uid }
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .align(Alignment.BottomEnd)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary)
+                                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.PhotoCamera,
+                                        contentDescription = "Change profile photo",
+                                        tint = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                             Spacer(Modifier.width(20.dp))
                             Row(
                                 modifier = Modifier.weight(1f),
@@ -175,6 +199,14 @@ fun ProfileScreen(
                             Text(
                                 text = profile?.bio ?: "",
                                 style = MaterialTheme.typography.bodyMedium
+                            )
+                        } else {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "+ Add bio",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable(onClick = onOpenEditProfile)
                             )
                         }
                         if (!profile?.website.isNullOrBlank()) {

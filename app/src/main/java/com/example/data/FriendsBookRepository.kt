@@ -243,7 +243,8 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         displayName: String,
         bio: String,
         website: String,
-        privateAccount: Boolean
+        privateAccount: Boolean,
+        avatarUrl: String? = null
     ): Result<Unit> {
         var path = "users/unauthenticated"
         return try {
@@ -264,16 +265,18 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                 reserveUsername(uid, cleanUser).getOrThrow()
             }
 
-            userRef.update(
-                mapOf(
-                    "username" to cleanUser,
-                    "displayName" to displayName.trim(),
-                    "bio" to bio.trim().take(160),
-                    "website" to website.trim().take(120),
-                    "privateAccount" to privateAccount,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val updates = mutableMapOf<String, Any>(
+                "username" to cleanUser,
+                "displayName" to displayName.trim(),
+                "bio" to bio.trim().take(160),
+                "website" to website.trim().take(120),
+                "privateAccount" to privateAccount,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (avatarUrl != null) {
+                updates["avatarUrl"] = avatarUrl.take(MediaCodecUtil.MAX_FIRESTORE_MEDIA_CHARS)
+            }
+            userRef.update(updates).await()
 
             if (!previousUsername.isNullOrBlank() && previousUsername != cleanUser) {
                 releaseUsername(uid, previousUsername)
@@ -390,10 +393,10 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                 "userId" to uid,
                 "authorUsername" to profile.username.ifBlank { "member" }.take(40),
                 "authorDisplayName" to profile.displayName.ifBlank { "FriendsBook User" }.take(60),
-                "authorAvatarUrl" to profile.avatarUrl.take(500),
+                "authorAvatarUrl" to MediaCodecUtil.safeDenormalizedAvatar(profile.avatarUrl),
                 "authorVerified" to profile.verified,
                 "mediaType" to (mediaType.takeIf { it in listOf("photo", "carousel", "reel") } ?: "photo"),
-                "mediaUrls" to mediaUrls.take(10),
+                "mediaUrls" to mediaUrls.take(10).map { it.take(MediaCodecUtil.MAX_FIRESTORE_MEDIA_CHARS) },
                 "caption" to caption.trim().take(2200),
                 "location" to location.trim().take(100),
                 "hashtags" to cleanTags,
@@ -515,7 +518,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                         "postId" to post.id,
                         "caption" to post.caption.take(2200),
                         "mediaType" to post.mediaType,
-                        "mediaKey" to (post.mediaUrls.firstOrNull() ?: ""),
+                        "mediaKey" to (post.mediaUrls.firstOrNull() ?: "").take(MediaCodecUtil.MAX_FIRESTORE_MEDIA_CHARS),
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -556,7 +559,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                 "postVisibility" to post.visibility,
                 "userId" to uid,
                 "authorUsername" to actor.username.ifBlank { "member" }.take(40),
-                "authorAvatarUrl" to actor.avatarUrl.take(500),
+                "authorAvatarUrl" to MediaCodecUtil.safeDenormalizedAvatar(actor.avatarUrl),
                 "text" to trimmed,
                 "replyToCommentId" to replyToCommentId?.takeIf { it.isNotBlank() },
                 "likesCount" to 0L,
@@ -619,9 +622,9 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
             val payload = mapOf(
                 "userId" to uid,
                 "authorUsername" to actor.username.ifBlank { "member" }.take(40),
-                "authorAvatarUrl" to actor.avatarUrl.take(500),
+                "authorAvatarUrl" to MediaCodecUtil.safeDenormalizedAvatar(actor.avatarUrl),
                 "mediaType" to (mediaType.takeIf { it in listOf("photo", "text", "video") } ?: "photo"),
-                "mediaKey" to mediaKey.take(500),
+                "mediaKey" to mediaKey.take(MediaCodecUtil.MAX_FIRESTORE_MEDIA_CHARS),
                 "caption" to caption.trim().take(220),
                 "stickerText" to stickerText.trim().take(80),
                 "backgroundHex" to backgroundHex.take(16),
@@ -769,7 +772,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                 mapOf(
                     "userId" to uid,
                     "username" to actor.username.ifBlank { "member" }.take(40),
-                    "avatarUrl" to actor.avatarUrl.take(500),
+                    "avatarUrl" to MediaCodecUtil.safeDenormalizedAvatar(actor.avatarUrl),
                     "text" to cleaned,
                     "visibility" to "public",
                     "createdAt" to FieldValue.serverTimestamp()
@@ -853,13 +856,20 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         actor: UserProfile,
         text: String,
         messageType: String = "text",
-        replyToText: String? = null
+        replyToText: String? = null,
+        mediaKey: String? = null
     ): Result<Unit> {
         var path = "conversations/${conversation.id}/messages"
         return try {
             val uid = requireUserId()
+            val validMedia = mediaKey?.takeIf { it.isNotBlank() }?.take(MediaCodecUtil.MAX_FIRESTORE_MEDIA_CHARS)
+            val resolvedType = if (validMedia != null && messageType == "text") "image" else messageType
             val cleaned = text.trim()
-            require(cleaned.isNotEmpty() && cleaned.length <= 1000) { "Message must be 1–1000 characters." }
+            val finalText = when {
+                cleaned.isNotEmpty() -> cleaned.take(1000)
+                resolvedType == "image" && validMedia != null -> "Photo"
+                else -> throw IllegalArgumentException("Message must be 1–1000 characters.")
+            }
             val ref = db.collection("conversations").document(conversation.id).collection("messages").document()
             path = ref.path
             val payload = mutableMapOf<String, Any?>(
@@ -867,8 +877,9 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                 "senderId" to uid,
                 "senderUsername" to actor.username.ifBlank { "member" }.take(40),
                 "memberUids" to conversation.memberUids,
-                "text" to cleaned,
-                "messageType" to messageType,
+                "text" to finalText,
+                "messageType" to resolvedType,
+                "mediaKey" to validMedia,
                 "replyToText" to replyToText?.take(240),
                 "readBy" to listOf(uid),
                 "unsent" to false,
@@ -876,10 +887,12 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
             ).filterValues { it != null }
             ref.set(payload).await()
             val others = conversation.memberUids.filter { it != uid }
+            val preview = if (resolvedType == "image" && cleaned.isEmpty()) "Photo" else if (resolvedType == "image") "Photo: ${finalText.take(80)}" else finalText.take(120)
             db.collection("conversations").document(conversation.id).update(
                 mapOf(
-                    "lastMessage" to cleaned.take(120),
+                    "lastMessage" to preview,
                     "unreadBy" to others,
+                    "typingBy.$uid" to false,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -888,7 +901,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                     recipientId = recipientId,
                     actor = actor,
                     type = "message",
-                    text = "${actor.username} sent: ${cleaned.take(60)}",
+                    text = if (resolvedType == "image") "${actor.username} sent a photo." else "${actor.username} sent: ${finalText.take(60)}",
                     targetId = conversation.id
                 )
             }
@@ -898,6 +911,43 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun markConversationRead(conversationId: String, messages: List<ChatMessage>) {
+        try {
+            val uid = auth.currentUser?.uid ?: return
+            db.collection("conversations").document(conversationId).update(
+                mapOf(
+                    "unreadBy" to FieldValue.arrayRemove(uid),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            val unreadMessages = messages.filter { it.senderId != uid && uid !in it.readBy }.takeLast(20)
+            unreadMessages.forEach { msg ->
+                runCatching {
+                    db.collection("conversations").document(conversationId)
+                        .collection("messages").document(msg.id)
+                        .update("readBy", FieldValue.arrayUnion(uid))
+                        .await()
+                }
+            }
+        } catch (_: Exception) {
+            // Non-fatal read receipt update
+        }
+    }
+
+    suspend fun setTyping(conversationId: String, isTyping: Boolean) {
+        try {
+            val uid = auth.currentUser?.uid ?: return
+            db.collection("conversations").document(conversationId).update(
+                mapOf(
+                    "typingBy.$uid" to isTyping,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (_: Exception) {
+            // Non-fatal typing status update
         }
     }
 
@@ -935,6 +985,76 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun deleteConversation(conversationId: String): Result<Unit> {
+        val path = "conversations/$conversationId"
+        return try {
+            requireUserId()
+            db.collection("conversations").document(conversationId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun logCallEvent(
+        conversationId: String,
+        memberUids: List<String>,
+        actor: UserProfile,
+        callType: String,
+        status: String,
+        durationSeconds: Int
+    ): Result<Unit> {
+        if (conversationId.isBlank() || memberUids.size < 2) return Result.success(Unit)
+        val path = "conversations/$conversationId/messages"
+        return try {
+            val uid = requireUserId()
+            val label = if (callType == "video") "Video call" else "Voice call"
+            val summary = when (status) {
+                "missed" -> "Missed ${label.lowercase()}"
+                "declined" -> "Declined ${label.lowercase()}"
+                "ended" -> if (durationSeconds > 0) {
+                    val m = durationSeconds / 60
+                    val s = durationSeconds % 60
+                    "$label · ${String.format(java.util.Locale.US, "%02d:%02d", m, s)}"
+                } else {
+                    "$label · Ended"
+                }
+                else -> label
+            }
+            val ref = db.collection("conversations").document(conversationId).collection("messages").document()
+            val payload = mapOf(
+                "conversationId" to conversationId,
+                "senderId" to uid,
+                "senderUsername" to actor.username.ifBlank { "member" }.take(40),
+                "memberUids" to memberUids,
+                "text" to summary,
+                "messageType" to "call",
+                "mediaKey" to (if (callType == "video") "video" else "audio"),
+                "readBy" to listOf(uid),
+                "unsent" to false,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            ref.set(payload).await()
+            val others = memberUids.filter { it != uid }
+            db.collection("conversations").document(conversationId).update(
+                mapOf(
+                    "lastMessage" to summary,
+                    "unreadBy" to if (status in listOf("missed", "declined")) others else emptyList<String>(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- NOTIFICATIONS ---
 
     fun observeNotifications(uid: String): Flow<List<NotificationItem>> = flow {
@@ -967,7 +1087,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                     "recipientId" to recipientId,
                     "actorId" to uid,
                     "actorUsername" to actor.username.ifBlank { "member" }.take(40),
-                    "actorAvatarUrl" to actor.avatarUrl.take(500),
+                    "actorAvatarUrl" to MediaCodecUtil.safeDenormalizedAvatar(actor.avatarUrl),
                     "type" to type,
                     "text" to text.take(240),
                     "targetId" to targetId.take(128),
@@ -1033,7 +1153,7 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
                     "hashtags" to hashtags.take(30),
                     "filterName" to filterName.take(40),
                     "audioTitle" to audioTitle.take(120),
-                    "mediaKey" to mediaKey.take(500),
+                    "mediaKey" to mediaKey.take(MediaCodecUtil.MAX_FIRESTORE_MEDIA_CHARS),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1176,5 +1296,218 @@ class FriendsBookRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.WRITE, "posts/seed")
             Result.failure(e)
         }
+    }
+
+    // --- REAL-TIME VOICE & VIDEO CALL SIGNALING ---
+
+    fun observeIncomingCalls(uid: String): Flow<List<CallSession>> = flow {
+        val path = "calls"
+        emitAll(
+            db.collection("calls")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(CallSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.calleeId == uid && it.status == "ringing" }
+                        .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                }
+                .handleStreamError(uid, path, OperationType.LIST)
+        )
+    }
+
+    fun observeCall(uid: String, callId: String): Flow<CallSession?> = flow {
+        val path = "calls/$callId"
+        emitAll(
+            db.collection("calls").document(callId)
+                .snapshots()
+                .map { it.toObject(CallSession::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .handleStreamError(uid, path, OperationType.GET)
+        )
+    }
+
+    suspend fun createCall(
+        caller: UserProfile,
+        calleeId: String,
+        calleeUsername: String,
+        conversationId: String?,
+        callType: String
+    ): Result<CallSession> {
+        var path = "calls"
+        return try {
+            val uid = requireUserId()
+            require(calleeId.isNotBlank() && calleeId != uid) { "Invalid call recipient." }
+            val resolvedType = if (callType == "audio") "audio" else "video"
+            val docRef = db.collection("calls").document()
+            path = docRef.path
+            val members = listOf(uid, calleeId).sorted()
+            val payload = mutableMapOf<String, Any?>(
+                "callerId" to uid,
+                "callerUsername" to caller.username.ifBlank { "member" }.take(40),
+                "calleeId" to calleeId.take(128),
+                "calleeUsername" to calleeUsername.ifBlank { "friend" }.take(40),
+                "conversationId" to conversationId?.takeIf { it.isNotBlank() }?.take(128),
+                "memberUids" to members,
+                "callType" to resolvedType,
+                "status" to "ringing",
+                "callerMuted" to false,
+                "calleeMuted" to false,
+                "callerCameraOn" to (resolvedType == "video"),
+                "calleeCameraOn" to (resolvedType == "video"),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            docRef.set(payload).await()
+            val session = CallSession(
+                id = docRef.id,
+                callerId = uid,
+                callerUsername = caller.username.ifBlank { "member" }.take(40),
+                calleeId = calleeId,
+                calleeUsername = calleeUsername.ifBlank { "friend" }.take(40),
+                conversationId = conversationId.orEmpty(),
+                memberUids = members,
+                callType = resolvedType,
+                status = "ringing",
+                callerMuted = false,
+                calleeMuted = false,
+                callerCameraOn = resolvedType == "video",
+                calleeCameraOn = resolvedType == "video"
+            )
+            Result.success(session)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun acceptCall(callId: String): Result<Unit> {
+        val path = "calls/$callId"
+        return try {
+            requireUserId()
+            db.collection("calls").document(callId).update(
+                mapOf(
+                    "status" to "accepted",
+                    "answeredAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCallStatus(callId: String, status: String): Result<Unit> {
+        val path = "calls/$callId"
+        return try {
+            requireUserId()
+            val valid = status.takeIf { it in listOf("ringing", "accepted", "declined", "ended", "missed") } ?: "ended"
+            val updates = mutableMapOf<String, Any>(
+                "status" to valid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (valid in listOf("declined", "ended", "missed")) {
+                updates["endedAt"] = FieldValue.serverTimestamp()
+            }
+            db.collection("calls").document(callId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCallMediaState(
+        callId: String,
+        isCaller: Boolean,
+        muted: Boolean,
+        cameraOn: Boolean
+    ): Result<Unit> {
+        val path = "calls/$callId"
+        return try {
+            requireUserId()
+            val updates = if (isCaller) {
+                mapOf(
+                    "callerMuted" to muted,
+                    "callerCameraOn" to cameraOn,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            } else {
+                mapOf(
+                    "calleeMuted" to muted,
+                    "calleeCameraOn" to cameraOn,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            }
+            db.collection("calls").document(callId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveCallSdp(callId: String, isOffer: Boolean, sdp: String): Result<Unit> {
+        val path = "calls/$callId"
+        return try {
+            requireUserId()
+            val field = if (isOffer) "offerSdp" else "answerSdp"
+            db.collection("calls").document(callId).update(
+                mapOf(field to sdp.take(100_000), "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addIceCandidate(
+        callId: String,
+        memberUids: List<String>,
+        candidate: String,
+        sdpMid: String?,
+        sdpMLineIndex: Int
+    ): Result<Unit> {
+        val path = "calls/$callId/candidates"
+        return try {
+            val uid = requireUserId()
+            val payload = mutableMapOf<String, Any?>(
+                "senderId" to uid,
+                "memberUids" to memberUids,
+                "candidate" to candidate.take(4000),
+                "sdpMid" to sdpMid?.take(64),
+                "sdpMLineIndex" to sdpMLineIndex.coerceIn(0, 32),
+                "createdAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("calls").document(callId).collection("candidates").document().set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeIceCandidates(uid: String, callId: String): Flow<List<IceCandidateDoc>> = flow {
+        val path = "calls/$callId/candidates"
+        emitAll(
+            db.collection("calls").document(callId).collection("candidates")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(IceCandidateDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .handleStreamError(uid, path, OperationType.LIST)
+        )
     }
 }

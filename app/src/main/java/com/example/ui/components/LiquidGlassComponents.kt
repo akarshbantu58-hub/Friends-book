@@ -39,12 +39,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddBox
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.outlined.AddBox
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonOutline
@@ -231,8 +233,8 @@ enum class TabletNavDestination(
 ) {
     Home("Home", Icons.Outlined.Home, Icons.Filled.Home, "nav_home"),
     Search("Explore", Icons.Outlined.Search, Icons.Filled.Search, "nav_explore"),
-    Create("Create", Icons.Outlined.AddBox, Icons.Filled.AddBox, "nav_create"),
     Reels("Reels", Icons.Outlined.SmartDisplay, Icons.Filled.SmartDisplay, "nav_reels"),
+    Messages("Messages", Icons.Outlined.ChatBubbleOutline, Icons.Filled.ChatBubble, "nav_messages"),
     Profile("Profile", Icons.Outlined.Person, Icons.Filled.Person, "nav_profile")
 }
 
@@ -248,6 +250,7 @@ fun TabletLiquidGlassSidebar(
     hazeState: HazeState? = null,
     expanded: Boolean = false,
     darkStyle: Boolean = false,
+    messagesBadgeCount: Int = 0,
     footerLabel: String? = null,
     footerSublabel: String? = null,
     isGuestFooter: Boolean = false,
@@ -392,14 +395,35 @@ fun TabletLiquidGlassSidebar(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (isSelected) destination.filledIcon else destination.outlinedIcon,
-                                            contentDescription = destination.label,
-                                            tint = tint,
-                                            modifier = Modifier
-                                                .size(20.dp)
-                                                .scale(iconScale)
-                                        )
+                                        Box {
+                                            Icon(
+                                                imageVector = if (isSelected) destination.filledIcon else destination.outlinedIcon,
+                                                contentDescription = destination.label,
+                                                tint = tint,
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .scale(iconScale)
+                                            )
+                                            if (destination == TabletNavDestination.Messages && messagesBadgeCount > 0) {
+                                                Surface(
+                                                    color = FriendsBookColors.Accent,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 6.dp, y = (-5).dp)
+                                                        .size(16.dp)
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = messagesBadgeCount.coerceAtMost(9).toString(),
+                                                            color = Color(0xFF2B1700),
+                                                            style = fb.text.labelSm,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Text(
                                             text = destination.label,
                                             style = fb.text.labelLg.copy(
@@ -452,12 +476,24 @@ fun TabletLiquidGlassSidebar(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
                                     ) {
-                                        Icon(
-                                            imageVector = if (isSelected) destination.filledIcon else destination.outlinedIcon,
-                                            contentDescription = destination.label,
-                                            tint = tint,
-                                            modifier = Modifier.size(20.dp)
-                                        )
+                                        Box {
+                                            Icon(
+                                                imageVector = if (isSelected) destination.filledIcon else destination.outlinedIcon,
+                                                contentDescription = destination.label,
+                                                tint = tint,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            if (destination == TabletNavDestination.Messages && messagesBadgeCount > 0) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 3.dp, y = (-2).dp)
+                                                        .clip(CircleShape)
+                                                        .background(FriendsBookColors.Accent)
+                                                )
+                                            }
+                                        }
                                         Spacer(Modifier.height(2.dp))
                                         Text(
                                             text = destination.label,

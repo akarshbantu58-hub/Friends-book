@@ -160,6 +160,7 @@ data class Conversation(
     val groupChat: Boolean = false,
     val lastMessage: String = "",
     val unreadBy: List<String> = emptyList(),
+    val typingBy: Map<String, Boolean> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -235,6 +236,42 @@ data class Report(
     val reason: String = "",
     val details: String = "",
     val status: String = "pending",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CallSession(
+    @DocumentId val id: String = "",
+    val callerId: String = "",
+    val callerUsername: String = "",
+    val calleeId: String = "",
+    val calleeUsername: String = "",
+    val conversationId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val callType: String = "video",
+    val status: String = "ringing",
+    val callerMuted: Boolean = false,
+    val calleeMuted: Boolean = false,
+    val callerCameraOn: Boolean = true,
+    val calleeCameraOn: Boolean = true,
+    val offerSdp: String = "",
+    val answerSdp: String = "",
+    val answeredAt: Timestamp? = null,
+    val endedAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class IceCandidateDoc(
+    @DocumentId val id: String = "",
+    val senderId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val candidate: String = "",
+    val sdpMid: String = "",
+    val sdpMLineIndex: Int = 0,
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 

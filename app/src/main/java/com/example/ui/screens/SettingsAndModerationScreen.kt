@@ -1,6 +1,14 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -24,6 +32,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,10 +41,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,11 +82,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.data.BuiltInMedia
+import com.example.data.MediaCodecUtil
 import com.example.data.ThemeMode
 import com.example.data.UiState
 import com.example.data.signOutFromFriendsBook
+import kotlinx.coroutines.launch
 import com.example.ui.components.AdaptiveDiagonalBackground
 import com.example.ui.components.DeveloperCreditBadge
 import com.example.ui.components.LiquidGlassContainer
@@ -223,11 +241,90 @@ fun SettingsScreen(
 
                 when (section) {
                     "edit_profile" -> {
+                        val context = LocalContext.current
                         var username by remember(profile) { mutableStateOf(profile?.username ?: "") }
                         var displayName by remember(profile) { mutableStateOf(profile?.displayName ?: "") }
                         var bio by remember(profile) { mutableStateOf(profile?.bio ?: "") }
                         var website by remember(profile) { mutableStateOf(profile?.website ?: "") }
+                        var editedAvatarUrl by remember(profile) { mutableStateOf(profile?.avatarUrl ?: "") }
                         var isPrivate by remember(profile) { mutableStateOf(profile?.privateAccount ?: false) }
+                        var showPhotoOptions by remember { mutableStateOf(false) }
+                        var isProcessingPhoto by remember { mutableStateOf(false) }
+                        var photoFeedback by remember { mutableStateOf<String?>(null) }
+
+                        var hasCameraPermission by remember {
+                            mutableStateOf(
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.CAMERA
+                                ) == PackageManager.PERMISSION_GRANTED
+                            )
+                        }
+
+                        val galleryLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.PickVisualMedia()
+                        ) { uri ->
+                            if (uri != null) {
+                                isProcessingPhoto = true
+                                photoFeedback = null
+                                scope.launch {
+                                    MediaCodecUtil.encodeUriToDataUrl(
+                                        context = context,
+                                        uri = uri,
+                                        maxDimension = 360,
+                                        maxRawBytes = 65_000
+                                    ).onSuccess { dataUrl ->
+                                        editedAvatarUrl = dataUrl
+                                        photoFeedback = "Photo ready — tap Save changes to apply."
+                                    }.onFailure { err ->
+                                        photoFeedback = err.localizedMessage ?: "Couldn't use that photo."
+                                    }
+                                    isProcessingPhoto = false
+                                }
+                            }
+                        }
+
+                        val cameraCaptureLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.TakePicturePreview()
+                        ) { bitmap ->
+                            if (bitmap != null) {
+                                isProcessingPhoto = true
+                                photoFeedback = null
+                                scope.launch {
+                                    MediaCodecUtil.encodeBitmapToDataUrl(
+                                        bitmap = bitmap,
+                                        maxDimension = 360,
+                                        maxRawBytes = 65_000
+                                    ).onSuccess { dataUrl ->
+                                        editedAvatarUrl = dataUrl
+                                        photoFeedback = "Photo captured — tap Save changes to apply."
+                                    }.onFailure { err ->
+                                        photoFeedback = err.localizedMessage ?: "Couldn't save captured photo."
+                                    }
+                                    isProcessingPhoto = false
+                                }
+                            }
+                        }
+
+                        val cameraPermissionLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.RequestPermission()
+                        ) { granted ->
+                            hasCameraPermission = granted
+                            if (granted) {
+                                cameraCaptureLauncher.launch(null)
+                            } else {
+                                photoFeedback = "Camera permission denied. You can still choose a photo from your gallery."
+                            }
+                        }
+
+                        val studioPresets = remember {
+                            listOf(
+                                BuiltInMedia.KEY_COASTAL,
+                                BuiltInMedia.KEY_STUDIO,
+                                BuiltInMedia.KEY_AUTH_HERO,
+                                BuiltInMedia.KEY_REEL_CITY
+                            )
+                        }
 
                         LiquidGlassContainer(
                             modifier = Modifier.fillMaxWidth(),
@@ -240,8 +337,185 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState())
                                     .padding(FriendsBookSpacing.GutterLg),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
+                                // Centered Instagram-style Avatar Editor
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { showPhotoOptions = true }
+                                            .testTag("edit_profile_avatar_button")
+                                    ) {
+                                        StoryAvatar(
+                                            avatarUrl = editedAvatarUrl,
+                                            username = username.ifBlank { "FB" },
+                                            size = 96.dp
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .align(Alignment.BottomEnd)
+                                                .clip(CircleShape)
+                                                .background(colors.primary)
+                                                .border(2.dp, colors.background, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isProcessingPhoto) {
+                                                CircularProgressIndicator(
+                                                    color = colors.onPrimary,
+                                                    strokeWidth = 2.dp,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.PhotoCamera,
+                                                    contentDescription = "Change photo",
+                                                    tint = colors.onPrimary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TextButton(onClick = { showPhotoOptions = true }) {
+                                            Text("Change photo", color = colors.primary, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        if (editedAvatarUrl.isNotBlank()) {
+                                            TextButton(onClick = {
+                                                editedAvatarUrl = ""
+                                                photoFeedback = "Photo removed — tap Save changes to apply."
+                                            }) {
+                                                Text("Remove", color = colors.error)
+                                            }
+                                        }
+                                    }
+
+                                    if (photoFeedback != null) {
+                                        Text(
+                                            text = photoFeedback.orEmpty(),
+                                            style = fb.text.labelSm,
+                                            color = colors.primary
+                                        )
+                                    }
+                                }
+
+                                // Quick Studio Avatar Presets
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("Quick studio avatars", style = fb.text.labelSm, color = colors.onSurfaceVariant)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        items(studioPresets, key = { it }) { presetKey ->
+                                            val isSelected = editedAvatarUrl == presetKey
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .border(
+                                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                                        color = if (isSelected) colors.primary else colors.outlineVariant,
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable {
+                                                        editedAvatarUrl = presetKey
+                                                        photoFeedback = "Preset selected — tap Save changes to apply."
+                                                    }
+                                                    .padding(2.dp)
+                                            ) {
+                                                StoryAvatar(
+                                                    avatarUrl = presetKey,
+                                                    username = "Preset",
+                                                    size = 48.dp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Profile Picture & Permissions Card
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = colors.surfaceContainerHigh.copy(alpha = 0.72f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Shield,
+                                                contentDescription = null,
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text("Profile picture & permissions", style = fb.text.titleMd)
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.PhotoLibrary,
+                                                contentDescription = null,
+                                                tint = SuccessGreen,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "Gallery uses Android Photo Picker — no full storage access needed.",
+                                                style = fb.text.bodySm,
+                                                color = colors.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (hasCameraPermission) Icons.Outlined.CheckCircle else Icons.Outlined.PhotoCamera,
+                                                contentDescription = null,
+                                                tint = if (hasCameraPermission) SuccessGreen else WarningAmber,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = if (hasCameraPermission) "Camera permission granted" else "Camera permission not granted",
+                                                style = fb.text.bodySm,
+                                                color = colors.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            TextButton(
+                                                onClick = {
+                                                    if (hasCameraPermission) {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                                    data = Uri.fromParts("package", context.packageName, null)
+                                                                }
+                                                            )
+                                                        }
+                                                    } else {
+                                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                    }
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = if (hasCameraPermission) "Manage" else "Allow",
+                                                    color = colors.primary
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
                                 OutlinedTextField(
                                     value = username,
                                     onValueChange = { username = it },
@@ -258,14 +532,15 @@ fun SettingsScreen(
                                 )
                                 OutlinedTextField(
                                     value = bio,
-                                    onValueChange = { bio = it },
-                                    label = { Text("Bio (max 160 chars)") },
+                                    onValueChange = { if (it.length <= 160) bio = it },
+                                    label = { Text("Bio") },
+                                    supportingText = { Text("${bio.length}/160") },
                                     maxLines = 3,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = website,
-                                    onValueChange = { website = it },
+                                    onValueChange = { if (it.length <= 120) website = it },
                                     label = { Text("Website") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
@@ -274,12 +549,27 @@ fun SettingsScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("Private account", modifier = Modifier.weight(1f), style = fb.text.bodyMd)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("Private account", style = fb.text.bodyMd)
+                                        Text(
+                                            "Only approved followers can see your posts",
+                                            style = fb.text.bodySm,
+                                            color = colors.onSurfaceVariant
+                                        )
+                                    }
                                     Switch(checked = isPrivate, onCheckedChange = { isPrivate = it })
                                 }
                                 Button(
+                                    enabled = !isProcessingPhoto,
                                     onClick = {
-                                        viewModel.updateProfile(username, displayName, bio, website, isPrivate) {
+                                        viewModel.updateProfile(
+                                            username = username,
+                                            displayName = displayName,
+                                            bio = bio,
+                                            website = website,
+                                            privateAccount = isPrivate,
+                                            avatarUrl = editedAvatarUrl
+                                        ) {
                                             if (initialSection == "edit_profile") onBack() else section = "menu"
                                         }
                                     },
@@ -291,10 +581,93 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(50.dp)
+                                        .testTag("edit_profile_save_button")
                                 ) {
                                     Text("Save changes", style = fb.text.labelLg)
                                 }
                             }
+                        }
+
+                        if (showPhotoOptions) {
+                            AlertDialog(
+                                onDismissRequest = { showPhotoOptions = false },
+                                title = { Text("Profile picture") },
+                                text = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    showPhotoOptions = false
+                                                    galleryLauncher.launch(
+                                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                    )
+                                                }
+                                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = colors.primary)
+                                            Column {
+                                                Text("Choose from Gallery", style = fb.text.bodyMd)
+                                                Text(
+                                                    "No extra storage permission required",
+                                                    style = fb.text.labelSm,
+                                                    color = colors.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    showPhotoOptions = false
+                                                    if (hasCameraPermission) {
+                                                        cameraCaptureLauncher.launch(null)
+                                                    } else {
+                                                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                                    }
+                                                }
+                                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.PhotoCamera, contentDescription = null, tint = colors.primary)
+                                            Column {
+                                                Text("Take a Photo", style = fb.text.bodyMd)
+                                                Text(
+                                                    if (hasCameraPermission) "Camera ready" else "Will ask for camera permission",
+                                                    style = fb.text.labelSm,
+                                                    color = colors.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        if (editedAvatarUrl.isNotBlank()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .clickable {
+                                                        showPhotoOptions = false
+                                                        editedAvatarUrl = ""
+                                                        photoFeedback = "Photo removed — tap Save changes to apply."
+                                                    }
+                                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = colors.error)
+                                                Text("Remove current photo", style = fb.text.bodyMd, color = colors.error)
+                                            }
+                                        }
+                                    }
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = { showPhotoOptions = false }) { Text("Cancel") }
+                                }
+                            )
                         }
                     }
 
@@ -338,7 +711,12 @@ fun SettingsScreen(
                                             }
                                         }
 
-                                        Text("Message permissions", style = fb.text.titleMd)
+                                        Text("Message & call permissions", style = fb.text.titleMd)
+                                        Text(
+                                            text = "People you follow land in Primary. Unfollowed accounts go to Message Requests.",
+                                            style = fb.text.bodySm,
+                                            color = colors.onSurfaceVariant
+                                        )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             listOf("everyone", "following", "off").forEach { opt ->
                                                 val selected = privateSettings.messagePermission == opt
