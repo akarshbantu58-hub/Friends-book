@@ -6,12 +6,6 @@ on:
     branches:
       - main
   workflow_dispatch:
-    inputs:
-      firebase_config_branch:
-        description: 'Branch containing app/google-services.json'
-        required: false
-        default: 'firebase-config'
-        type: string
 
 permissions:
   contents: read
@@ -33,26 +27,6 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Checkout Firebase configuration branch
-        uses: actions/checkout@v4
-        continue-on-error: true
-        with:
-          ref: ${{ inputs.firebase_config_branch || 'firebase-config' }}
-          path: .firebase-config
-          sparse-checkout: app/google-services.json
-          sparse-checkout-cone-mode: false
-
-      - name: Use Firebase configuration from dedicated branch
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -s .firebase-config/app/google-services.json ]; then
-            install -D .firebase-config/app/google-services.json app/google-services.json
-            echo "Using Firebase configuration from the dedicated branch."
-          else
-            echo "No Firebase configuration found on the dedicated branch; keeping the main-branch file or Actions secret fallback."
-          fi
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
