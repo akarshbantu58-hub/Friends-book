@@ -28,6 +28,27 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      # AI Studio may omit google-services.json from later source commits.
+      # Recover the known-good Firebase file from the pinned configuration commit.
+      - name: Checkout pinned Firebase configuration
+        uses: actions/checkout@v4
+        with:
+          repository: akarshbantu58-hub/Friends-book
+          ref: 91ea241c864e5e6d701e7a9451a26739af6b34bb
+          token: ${{ github.token }}
+          path: .firebase-config
+          sparse-checkout: app/google-services.json
+          sparse-checkout-cone-mode: false
+
+      - name: Restore pinned Firebase configuration when missing
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -s app/google-services.json ] && [ -s .firebase-config/app/google-services.json ]; then
+            mkdir -p app
+            cp .firebase-config/app/google-services.json app/google-services.json
+          fi
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
