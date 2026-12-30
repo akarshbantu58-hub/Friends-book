@@ -840,18 +840,28 @@ class FriendsBookRepository(internal val db: FirebaseFirestore) {
         var path = "conversations"
         return try {
             val uid = requireUserId()
+            require(otherUser.userId.isNotBlank() && otherUser.userId != uid) {
+                "You can't start a message thread with yourself."
+            }
             val sorted = listOf(uid, otherUser.userId).sorted()
             val convId = "dm_${sorted[0].take(20)}_${sorted[1].take(20)}"
                 .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
             val ref = db.collection("conversations").document(convId)
             path = ref.path
-            val existing = ref.get().await()
-            if (!existing.exists()) {
+            val exists = try {
+                ref.get().await().exists()
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) false else throw e
+            }
+            if (!exists) {
                 ref.set(
                     mapOf(
                         "memberUids" to sorted,
-                        "participantNames" to mapOf(uid to actor.username, otherUser.userId to otherUser.username),
-                        "title" to otherUser.username,
+                        "participantNames" to mapOf(
+                            uid to actor.username.ifBlank { "member" },
+                            otherUser.userId to otherUser.username.ifBlank { "friend" }
+                        ),
+                        "title" to otherUser.username.ifBlank { "Chat" }.take(80),
                         "groupChat" to false,
                         "lastMessage" to "Started a conversation",
                         "unreadBy" to emptyList<String>(),

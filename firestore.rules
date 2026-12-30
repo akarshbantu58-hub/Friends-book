@@ -101,7 +101,7 @@ service cloud.firestore {
         data.messagePermission in ['everyone', 'following', 'off'] &&
         (!('mentionPermission' in data) || data.mentionPermission in ['everyone', 'following', 'off']) &&
         (!('tagPermission' in data) || data.tagPermission in ['everyone', 'following', 'off']) &&
-        (!('storyAudience' in data) || data.storyAudience in ['public', 'close_friends']) &&
+        (!('storyAudience' in data) || data.storyAudience in ['public', 'followers', 'close_friends']) &&
         isOptBool(data, 'showReadReceipts') &&
         isOptBool(data, 'showOnlineStatus') &&
         isOptBool(data, 'searchable') &&
@@ -553,8 +553,11 @@ service cloud.firestore {
 
     // --- CONVERSATIONS & MESSAGES ---
     match /conversations/{conversationId} {
-      allow get: if isSignedIn() && isValidId(conversationId) &&
-        (request.auth.uid in resource.data.memberUids || isAdmin());
+      allow get: if isSignedIn() && isValidId(conversationId) && (
+        resource == null ||
+        request.auth.uid in resource.data.memberUids ||
+        isAdmin()
+      );
       allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids || isAdmin());
       allow create: if isSignedIn() && isValidId(conversationId) &&
         (request.auth.uid in incoming().memberUids) &&
@@ -568,8 +571,11 @@ service cloud.firestore {
         (request.auth.uid in existing().memberUids || isAdmin());
 
       match /messages/{messageId} {
-        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
-          (request.auth.uid in resource.data.memberUids || isAdmin());
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && (
+          resource == null ||
+          request.auth.uid in resource.data.memberUids ||
+          isAdmin()
+        );
         allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids || isAdmin());
         allow create: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) &&
           incoming().senderId == request.auth.uid &&
@@ -719,8 +725,11 @@ service cloud.firestore {
     }
 
     match /calls/{callId} {
-      allow get: if isSignedIn() && isValidId(callId) &&
-        (request.auth.uid in resource.data.memberUids || isAdmin());
+      allow get: if isSignedIn() && isValidId(callId) && (
+        resource == null ||
+        request.auth.uid in resource.data.memberUids ||
+        isAdmin()
+      );
       allow list: if isSignedIn() &&
         (request.auth.uid in resource.data.memberUids || isAdmin());
       allow create: if isSignedIn() && isValidId(callId) &&
