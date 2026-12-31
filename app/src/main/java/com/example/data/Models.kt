@@ -46,6 +46,15 @@ data class UserProfile(
     val followersCount: Long = 0L,
     val followingCount: Long = 0L,
     val role: String = "user",
+    val usernameLower: String = "",
+    val displayNameLower: String = "",
+    val searchPrefixes: List<String> = emptyList(),
+    val interests: List<String> = emptyList(),
+    val language: String = "en",
+    val discoverable: Boolean = true,
+    val recommendationOptOut: Boolean = false,
+    val isMinorSafeMode: Boolean = false,
+    val onboardingCompleted: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -81,6 +90,12 @@ data class UserPrivateSettings(
     val pushComments: Boolean = true,
     val pushFollows: Boolean = true,
     val pushMessages: Boolean = true,
+    val notInterestedUserIds: List<String> = emptyList(),
+    val fcmTokens: List<String> = emptyList(),
+    val interests: List<String> = emptyList(),
+    val recentSearchHistory: List<String> = emptyList(),
+    val recommendationOptOut: Boolean = false,
+    val isMinorSafeMode: Boolean = false,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
@@ -143,8 +158,61 @@ data class Post(
     val sharesCount: Long = 0L,
     val pinned: Boolean = false,
     val archived: Boolean = false,
+    val videoUrl: String = "",
+    val thumbnailUrl: String = "",
+    val storagePath: String = "",
+    val hlsPath: String = "",
+    val durationMs: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+    val aspectRatio: Double = 0.5625,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
+    val processingStatus: String = "ready",
+    val audioId: String = "",
+    val category: String = "",
+    val savesCount: Long = 0L,
+    val uniqueViewersCount: Long = 0L,
+    val totalWatchTimeMs: Long = 0L,
+    val completionsCount: Long = 0L,
+    val skipsCount: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ReelInteraction(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val reelId: String = "",
+    val creatorId: String = "",
+    val eventType: String = "impression",
+    val watchDurationMs: Long = 0L,
+    val completed: Boolean = false,
+    val source: String = "reels",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ProfileVisit(
+    @DocumentId val id: String = "",
+    val targetUserId: String = "",
+    val viewerId: String = "",
+    val source: String = "explore",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AudioTrack(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val creatorId: String = "",
+    val creatorUsername: String = "",
+    val usesCount: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null
 )
 
 @Keep

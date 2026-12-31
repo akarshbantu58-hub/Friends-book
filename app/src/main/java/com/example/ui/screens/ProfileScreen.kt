@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.PersonPin
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -99,7 +100,11 @@ fun ProfileScreen(
             .distinctBy { it.highlightTitle }
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 Grid, 1 Reels, 2 Saved
+    val myUsername = profile?.username.orEmpty()
+    val taggedPostsFlow = remember(myUsername) { viewModel.observeTaggedPosts(myUsername) }
+    val taggedPosts by taggedPostsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 Grid, 1 Reels, 2 Tagged, 3 Saved
     var showQrDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -370,7 +375,7 @@ fun ProfileScreen(
                 }
             }
 
-            // 3-tab icon strip (Grid / Reels / Saved)
+            // 4-tab icon strip (Grid / Reels / Tagged / Saved)
             item(key = "tabs_strip") {
                 Spacer(Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -389,11 +394,18 @@ fun ProfileScreen(
                         onClick = { selectedTab = 1 }
                     )
                     ProfileTabIcon(
-                        icon = Icons.Outlined.BookmarkBorder,
-                        label = "Saved",
+                        icon = Icons.Outlined.PersonPin,
+                        label = "Tagged",
                         selected = selectedTab == 2,
                         modifier = Modifier.weight(1f),
                         onClick = { selectedTab = 2 }
+                    )
+                    ProfileTabIcon(
+                        icon = Icons.Outlined.BookmarkBorder,
+                        label = "Saved",
+                        selected = selectedTab == 3,
+                        modifier = Modifier.weight(1f),
+                        onClick = { selectedTab = 3 }
                     )
                 }
                 HairlineDivider()
@@ -401,16 +413,34 @@ fun ProfileScreen(
 
             // Tab content grid
             when (selectedTab) {
-                0, 1 -> {
-                    val items = if (selectedTab == 0) myPosts else myPosts.filter { it.mediaType == "reel" }
+                0, 1, 2 -> {
+                    val items = when (selectedTab) {
+                        0 -> myPosts
+                        1 -> myPosts.filter { it.mediaType == "reel" }
+                        else -> taggedPosts
+                    }
                     if (items.isEmpty()) {
                         item(key = "grid_empty") {
                             EmptyStateView(
-                                icon = if (selectedTab == 0) Icons.Outlined.GridOn else Icons.Outlined.VideoLibrary,
-                                title = if (selectedTab == 0) "Share photos & reels" else "No reels yet",
-                                subtitle = "Posts you share will appear on your FriendsBook grid.",
-                                actionLabel = "Create",
-                                onAction = { onOpenCreate(if (selectedTab == 1) "reel" else "post") }
+                                icon = when (selectedTab) {
+                                    1 -> Icons.Outlined.VideoLibrary
+                                    2 -> Icons.Outlined.PersonPin
+                                    else -> Icons.Outlined.GridOn
+                                },
+                                title = when (selectedTab) {
+                                    1 -> "No reels yet"
+                                    2 -> "No tagged posts yet"
+                                    else -> "Share photos & reels"
+                                },
+                                subtitle = if (selectedTab == 2) {
+                                    "When people mention @${profile?.username ?: "you"} in captions, posts appear here."
+                                } else {
+                                    "Posts you share will appear on your FriendsBook grid."
+                                },
+                                actionLabel = if (selectedTab == 2) null else "Create",
+                                onAction = if (selectedTab == 2) null else {
+                                    { onOpenCreate(if (selectedTab == 1) "reel" else "post") }
+                                }
                             )
                         }
                     } else {

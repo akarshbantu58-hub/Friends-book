@@ -102,6 +102,13 @@ dependencies {
   implementation(libs.firebase.ai)
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
+  implementation(libs.firebase.storage)
+  implementation(libs.firebase.messaging)
+  implementation(libs.androidx.media3.exoplayer)
+  implementation(libs.androidx.media3.exoplayer.hls)
+  implementation(libs.androidx.media3.ui)
+  implementation(libs.androidx.media3.datasource)
+  implementation(libs.androidx.media3.common)
   // Removed obsolete Google Sign-In / Credential Manager deps (Email/Password auth only):
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)

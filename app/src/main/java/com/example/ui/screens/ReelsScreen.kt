@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.view.ViewGroup
+import androidx.annotation.OptIn
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,17 +39,23 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,8 +66,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -75,9 +88,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.example.data.Post
+import com.example.data.RecommendationEngine
+import com.example.data.ReelPlayerPool
 import com.example.data.UiState
+import com.example.data.UserProfile
 import com.example.ui.components.DoubleTapHeartOverlay
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.LiquidGlassContainer
@@ -89,6 +114,7 @@ import com.example.ui.theme.FriendsBookColors
 import com.example.viewmodel.FriendsBookViewModel
 import kotlinx.coroutines.delay
 
+@OptIn(UnstableApi::class)
 @Composable
 fun ReelsScreen(
     viewModel: FriendsBookViewModel,
@@ -96,41 +122,63 @@ fun ReelsScreen(
     onOpenAuthor: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val playerPool = remember(context) { ReelPlayerPool(context) }
+
     val feedState by viewModel.publicPosts.collectAsStateWithLifecycle()
+    val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedPostIds.collectAsStateWithLifecycle()
     val savedPosts by viewModel.savedPosts.collectAsStateWithLifecycle()
     val myFollows by viewModel.myFollows.collectAsStateWithLifecycle()
     val publicProfiles by viewModel.publicProfiles.collectAsStateWithLifecycle()
     val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val interactions by viewModel.myReelInteractions.collectAsStateWithLifecycle()
+    val selectedTab by viewModel.reelFeedTab.collectAsStateWithLifecycle()
 
     val savedIds = remember(savedPosts) { savedPosts.map { it.postId }.toSet() }
     val followedIds = remember(myFollows) { myFollows.filter { it.status == "active" }.map { it.followingId }.toSet() }
+    val currentUser = (profileState as? UiState.Success)?.data ?: UserProfile(id = viewModel.uid, userId = viewModel.uid)
 
-    var selectedTab by remember { mutableStateOf("for_you") } // for_you | following
     var isMuted by remember { mutableStateOf(false) }
     var commentTarget by remember { mutableStateOf<Post?>(null) }
     var audioSheetTarget by remember { mutableStateOf<Post?>(null) }
     var sendToChatTarget by remember { mutableStateOf<Post?>(null) }
     var reportTarget by remember { mutableStateOf<Post?>(null) }
 
-    val allPosts = (feedState as? UiState.Success)?.data ?: emptyList()
-    val filteredSource = remember(allPosts, privateSettings) {
-        allPosts.filter { post ->
-            post.userId !in privateSettings.blockedUserIds &&
-                post.userId !in privateSettings.mutedUserIds &&
-                post.id !in privateSettings.hiddenPostIds &&
-                post.id !in privateSettings.notInterestedPostIds
+    // Lifecycle-safe pause & release of ExoPlayer pool
+    DisposableEffect(lifecycleOwner, playerPool) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> playerPool.pauseAll()
+                Lifecycle.Event.ON_RESUME -> playerPool.resumeActive()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            playerPool.releaseAll()
         }
     }
-    val reels = remember(filteredSource, selectedTab, followedIds, viewModel.uid) {
-        val explicit = filteredSource.filter { it.mediaType == "reel" }
-        val base = explicit.ifEmpty { filteredSource }
-        if (selectedTab == "following") {
-            base.filter { it.userId in followedIds || it.userId == viewModel.uid }
-        } else {
-            base
-        }
+
+    LaunchedEffect(isMuted) {
+        playerPool.setMuted(isMuted)
+    }
+
+    val allPosts = (feedState as? UiState.Success)?.data ?: emptyList()
+    val reels = remember(allPosts, currentUser, privateSettings, followedIds, interactions, selectedTab) {
+        val explicit = allPosts.filter { it.mediaType == "reel" }
+        val pool = explicit.ifEmpty { allPosts }
+        RecommendationEngine.rankReels(
+            reels = pool,
+            currentUser = currentUser,
+            privateSettings = privateSettings,
+            myFollowingIds = followedIds,
+            interactions = interactions,
+            selectedTab = selectedTab,
+            sessionSeed = viewModel.sessionSeed
+        )
     }
 
     Box(
@@ -145,107 +193,162 @@ fun ReelsScreen(
             ) {
                 EmptyStateView(
                     icon = Icons.Outlined.VideoLibrary,
-                    title = if (selectedTab == "following") "No reels from accounts you follow" else "No reels yet",
-                    subtitle = if (selectedTab == "following") {
+                    title = when (selectedTab) {
+                        "Following" -> "No reels from accounts you follow"
+                        "Interests" -> "No matching interest reels yet"
+                        else -> "No reels yet"
+                    },
+                    subtitle = if (selectedTab == "Following") {
                         "Switch to For You or follow creators to see their vertical reels."
                     } else {
-                        "Create a vertical reel with music attribution and AI captions."
+                        "Upload a real video Reel with Media3 playback, trim controls, and hashtags."
                     },
-                    actionLabel = if (selectedTab == "following") "Switch to For You" else "Create Reel",
+                    actionLabel = if (selectedTab == "Following") "Switch to For You" else "Create Reel",
                     onAction = {
-                        if (selectedTab == "following") selectedTab = "for_you" else onOpenCreateReel()
+                        if (selectedTab == "Following") viewModel.setReelFeedTab("For You") else onOpenCreateReel()
                     }
                 )
             }
         } else {
             val pagerState = rememberPagerState(pageCount = { reels.size })
+
+            // Impression + preload next Reel + watch-time/skip telemetry
             LaunchedEffect(pagerState.currentPage, reels.size) {
                 val activeReel = reels.getOrNull(pagerState.currentPage)
+                val nextReel = reels.getOrNull(pagerState.currentPage + 1)
                 if (activeReel != null) {
                     viewModel.recordReelViewed(activeReel.id)
+                    viewModel.recordReelInteraction(activeReel, "impression")
+                    val startMs = System.currentTimeMillis()
+                    if (nextReel != null && nextReel.videoUrl.startsWith("https://")) {
+                        playerPool.preload(nextReel.videoUrl)
+                    }
+                    try {
+                        delay(60_000L)
+                    } finally {
+                        val watchedMs = System.currentTimeMillis() - startMs
+                        if (watchedMs in 1L..1_500L) {
+                            viewModel.recordReelInteraction(activeReel, "skip", watchDurationMs = watchedMs)
+                        } else if (watchedMs >= 2_000L) {
+                            val ratio = if (activeReel.durationMs > 0L) {
+                                (watchedMs.toDouble() / activeReel.durationMs.toDouble()).coerceIn(0.0, 2.0)
+                            } else 0.5
+                            viewModel.recordReelInteraction(activeReel, "watch_duration", watchDurationMs = watchedMs, completionRatio = ratio)
+                        }
+                    }
                 }
             }
+
             VerticalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
                 val reel = reels[page]
+                val isActive = pagerState.currentPage == page
                 val authorProfile = publicProfiles.firstOrNull { it.userId == reel.userId }
                 val isFollowingAuthor = reel.userId in followedIds
                 ReelPageItem(
                     post = reel,
+                    isActive = isActive,
+                    playerPool = playerPool,
                     isLiked = likedIds.contains(reel.id),
                     isSaved = savedIds.contains(reel.id),
                     isMuted = isMuted,
                     isOwnPost = reel.userId == viewModel.uid,
                     isFollowingAuthor = isFollowingAuthor,
+                    onPlaybackStarted = { viewModel.recordReelInteraction(reel, "playback_start") },
+                    onCompleted = { durationMs ->
+                        viewModel.recordReelInteraction(reel, "completion", watchDurationMs = durationMs, completionRatio = 1.0)
+                    },
                     onToggleMute = { isMuted = !isMuted },
                     onToggleFollow = {
                         if (authorProfile != null) {
                             viewModel.toggleFollow(authorProfile, isFollowingAuthor)
+                            if (!isFollowingAuthor) {
+                                viewModel.recordReelInteraction(reel, "follow_after_view")
+                            }
                         }
                     },
                     onToggleLike = { viewModel.toggleLike(reel) },
                     onDoubleTapLike = {
                         if (!likedIds.contains(reel.id)) viewModel.toggleLike(reel)
                     },
-                    onOpenComments = { commentTarget = reel },
+                    onOpenComments = {
+                        viewModel.recordReelInteraction(reel, "comment")
+                        commentTarget = reel
+                    },
                     onToggleSave = { viewModel.toggleSave(reel, savedIds.contains(reel.id)) },
                     onOpenAudio = { audioSheetTarget = reel },
                     onSendToChat = { sendToChatTarget = reel },
                     onShareExternal = {
                         viewModel.incrementShareCount(reel.id)
+                        viewModel.recordReelInteraction(reel, "share")
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "Watch @${reel.authorUsername}'s reel on FriendsBook: ${reel.caption}")
                         }
                         context.startActivity(Intent.createChooser(intent, "Share reel"))
                     },
+                    onNotInterested = {
+                        viewModel.markNotInterested(reel.id)
+                        viewModel.recordReelInteraction(reel, "not_interested")
+                    },
+                    onHidePost = { viewModel.hidePost(reel.id) },
+                    onBlockCreator = { viewModel.toggleBlockUser(reel.userId) },
+                    onDeleteOwnReel = { viewModel.deletePost(reel.id) },
                     onReport = { reportTarget = reel },
-                    onOpenAuthor = { onOpenAuthor(reel.userId) }
+                    onOpenAuthor = {
+                        viewModel.recordReelInteraction(reel, "profile_visit")
+                        viewModel.logProfileVisit(reel.userId, "reels")
+                        onOpenAuthor(reel.userId)
+                    }
                 )
             }
         }
 
-        // Frosted Liquid Glass top overlay with For You / Following + Mute + Camera
+        // Frosted Liquid Glass top overlay with 4 tabs + Mute + Camera
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             LiquidGlassContainer(
                 shape = CircleShape,
-                darkAlpha = 0.56f,
+                darkAlpha = 0.58f,
                 shadowElevation = 6.dp,
                 forceDark = true,
-                darkBaseColor = Color(0xFF1A1410)
+                darkBaseColor = Color(0xFF1A1410),
+                modifier = Modifier.weight(1f)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf("for_you" to "For You", "following" to "Following").forEach { (key, label) ->
-                        val active = selectedTab == key
+                    listOf("For You", "Following", "New Creators", "Interests").forEach { label ->
+                        val active = selectedTab == label
+                        val tagKey = label.lowercase().replace(" ", "_")
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(if (active) FriendsBookColors.Accent.copy(alpha = 0.9f) else Color.Transparent)
-                                .clickable { selectedTab = key }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("reels_tab_$key")
+                                .background(if (active) FriendsBookColors.Accent.copy(alpha = 0.92f) else Color.Transparent)
+                                .clickable { viewModel.setReelFeedTab(label) }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                .testTag("reels_tab_$tagKey")
                         ) {
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = if (active) Color(0xFF2B1700) else Color.White.copy(alpha = 0.85f)
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (active) Color(0xFF2B1700) else Color.White.copy(alpha = 0.88f),
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
             LiquidGlassContainer(
                 shape = CircleShape,
                 darkAlpha = 0.56f,
@@ -351,7 +454,7 @@ fun ReelsScreen(
                                         .padding(4.dp)
                                 ) {
                                     MediaImage(
-                                        mediaKeyOrUrl = item.mediaUrls.firstOrNull().orEmpty(),
+                                        mediaKeyOrUrl = item.thumbnailUrl.ifBlank { item.mediaUrls.firstOrNull().orEmpty() },
                                         contentDescription = item.caption,
                                         modifier = Modifier
                                             .size(44.dp)
@@ -401,6 +504,7 @@ fun ReelsScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         viewModel.sharePostToChat(conv, reel)
+                                        viewModel.recordReelInteraction(reel, "share")
                                         sendToChatTarget = null
                                     }
                                     .padding(horizontal = 8.dp, vertical = 10.dp),
@@ -425,20 +529,26 @@ fun ReelsScreen(
             onDismiss = { reportTarget = null },
             onSubmit = { reason, details ->
                 viewModel.submitReport("post", reel.id, reason, details)
+                viewModel.recordReelInteraction(reel, "report")
                 reportTarget = null
             }
         )
     }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun ReelPageItem(
     post: Post,
+    isActive: Boolean,
+    playerPool: ReelPlayerPool,
     isLiked: Boolean,
     isSaved: Boolean,
     isMuted: Boolean,
     isOwnPost: Boolean,
     isFollowingAuthor: Boolean,
+    onPlaybackStarted: () -> Unit,
+    onCompleted: (Long) -> Unit,
     onToggleMute: () -> Unit,
     onToggleFollow: () -> Unit,
     onToggleLike: () -> Unit,
@@ -448,13 +558,23 @@ private fun ReelPageItem(
     onOpenAudio: () -> Unit,
     onSendToChat: () -> Unit,
     onShareExternal: () -> Unit,
+    onNotInterested: () -> Unit,
+    onHidePost: () -> Unit,
+    onBlockCreator: () -> Unit,
+    onDeleteOwnReel: () -> Unit,
     onReport: () -> Unit,
     onOpenAuthor: () -> Unit
 ) {
-    var paused by remember { mutableStateOf(false) }
+    val hasRealVideo = post.videoUrl.startsWith("https://")
+    var paused by remember(post.id) { mutableStateOf(false) }
     var showHeart by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf(0f) }
+    var progress by remember(post.id) { mutableFloatStateOf(0f) }
     var shareMenuOpen by remember { mutableStateOf(false) }
+    var captionExpanded by remember(post.id) { mutableStateOf(false) }
+    var isBuffering by remember(post.id) { mutableStateOf(hasRealVideo) }
+    var playbackError by remember(post.id) { mutableStateOf<String?>(null) }
+    var playbackLogged by remember(post.id) { mutableStateOf(false) }
+    var lastPositionMs by remember(post.id) { mutableLongStateOf(0L) }
 
     val motion = rememberInfiniteTransition(label = "reelMotion")
     val zoom by motion.animateFloat(
@@ -475,12 +595,83 @@ private fun ReelPageItem(
         label = "audioDiscSpin"
     )
 
-    LaunchedEffect(post.id, paused) {
-        if (!paused) {
-            while (progress < 1f) {
+    // Real Media3 ExoPlayer wiring when videoUrl is an HTTPS stream
+    val activePlayer = remember(post.videoUrl, isActive, paused, isMuted) {
+        if (hasRealVideo && isActive) {
+            playerPool.activate(post.videoUrl, muted = isMuted, autoPlay = !paused)
+        } else {
+            null
+        }
+    }
+
+    DisposableEffect(activePlayer) {
+        val player = activePlayer
+        if (player == null) {
+            onDispose { }
+        } else {
+            val listener = object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    isBuffering = state == Player.STATE_BUFFERING
+                    if (state == Player.STATE_READY) {
+                        playbackError = null
+                        if (!playbackLogged && player.isPlaying) {
+                            playbackLogged = true
+                            onPlaybackStarted()
+                        }
+                    }
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    if (isPlaying && !playbackLogged) {
+                        playbackLogged = true
+                        onPlaybackStarted()
+                    }
+                }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int
+                ) {
+                    if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                        val dur = player.duration.takeIf { it > 0L } ?: lastPositionMs
+                        onCompleted(dur)
+                    }
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    isBuffering = false
+                    playbackError = ReelPlayerPool.readableError(error)
+                }
+            }
+            player.addListener(listener)
+            onDispose { player.removeListener(listener) }
+        }
+    }
+
+    // Track progress for real video or animated poster fallback
+    LaunchedEffect(post.id, isActive, paused, activePlayer) {
+        if (!isActive || paused) return@LaunchedEffect
+        if (activePlayer != null) {
+            while (true) {
+                val dur = activePlayer.duration
+                val pos = activePlayer.currentPosition
+                lastPositionMs = pos
+                if (dur > 0L) {
+                    progress = (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+                }
+                delay(200L)
+            }
+        } else {
+            while (true) {
                 delay(120L)
-                progress = (progress + 0.012f).coerceAtMost(1f)
-                if (progress >= 1f) progress = 0f
+                val next = progress + 0.012f
+                if (next >= 1f) {
+                    progress = 0f
+                    onCompleted(8_000L)
+                } else {
+                    progress = next
+                }
             }
         }
     }
@@ -497,7 +688,15 @@ private fun ReelPageItem(
             .fillMaxSize()
             .pointerInput(post.id) {
                 detectTapGestures(
-                    onTap = { paused = !paused },
+                    onTap = {
+                        if (playbackError != null && hasRealVideo) {
+                            playbackError = null
+                            isBuffering = true
+                            playerPool.retry(post.videoUrl)
+                        } else {
+                            paused = !paused
+                        }
+                    },
                     onDoubleTap = {
                         showHeart = true
                         onDoubleTapLike()
@@ -505,35 +704,96 @@ private fun ReelPageItem(
                 )
             }
     ) {
+        // Poster / thumbnail backdrop (visible while buffering or for image-only reels)
         MediaImage(
-            mediaKeyOrUrl = post.mediaUrls.firstOrNull() ?: "",
+            mediaKeyOrUrl = post.thumbnailUrl.ifBlank { post.mediaUrls.firstOrNull().orEmpty() },
             contentDescription = post.caption,
             filterName = post.filterName,
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val s = if (paused) 1.02f else zoom
+                    val s = if (hasRealVideo || paused) 1.0f else zoom
                     scaleX = s
                     scaleY = s
                 }
         )
 
+        // Native Media3 Video Surface
+        if (activePlayer != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.player !== activePlayer) {
+                        view.player = activePlayer
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Bottom readability scrim
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(260.dp)
+                .height(290.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
                     )
                 )
         )
 
-        if (paused) {
+        // Buffering indicator
+        if (hasRealVideo && isBuffering && playbackError == null && isActive) {
+            CircularProgressIndicator(
+                color = FriendsBookColors.Accent,
+                strokeWidth = 3.dp,
+                modifier = Modifier
+                    .size(42.dp)
+                    .align(Alignment.Center)
+            )
+        }
+
+        // Playback error retry overlay
+        playbackError?.let { err ->
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Black.copy(alpha = 0.78f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 32.dp)
+                    .clickable {
+                        playbackError = null
+                        isBuffering = true
+                        playerPool.retry(post.videoUrl)
+                    }
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Retry playback", tint = FriendsBookColors.Accent, modifier = Modifier.size(28.dp))
+                    Text(err, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                    Text("Tap to retry", color = FriendsBookColors.Accent, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
+        if (paused && playbackError == null) {
             Surface(
                 shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.5f),
+                color = Color.Black.copy(alpha = 0.52f),
                 modifier = Modifier
                     .size(64.dp)
                     .align(Alignment.Center)
@@ -554,6 +814,7 @@ private fun ReelPageItem(
             modifier = Modifier.align(Alignment.Center)
         )
 
+        // Right-side Liquid Glass action rail
         LiquidGlassContainer(
             shape = CircleShape,
             darkAlpha = 0.48f,
@@ -585,7 +846,7 @@ private fun ReelPageItem(
                     ReelAction(
                         icon = Icons.AutoMirrored.Outlined.Send,
                         tint = Color.White,
-                        label = "Share",
+                        label = "More",
                         onClick = { shareMenuOpen = true }
                     )
                     DropdownMenu(
@@ -602,11 +863,34 @@ private fun ReelPageItem(
                             leadingIcon = { Icon(Icons.Outlined.Share, null) },
                             onClick = { shareMenuOpen = false; onShareExternal() }
                         )
-                        DropdownMenuItem(
-                            text = { Text("Report reel", color = MaterialTheme.colorScheme.error) },
-                            leadingIcon = { Icon(Icons.Outlined.Flag, null, tint = MaterialTheme.colorScheme.error) },
-                            onClick = { shareMenuOpen = false; onReport() }
-                        )
+                        if (!isOwnPost) {
+                            DropdownMenuItem(
+                                text = { Text("Not interested") },
+                                leadingIcon = { Icon(Icons.Outlined.ThumbDown, null) },
+                                onClick = { shareMenuOpen = false; onNotInterested() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Hide reel") },
+                                leadingIcon = { Icon(Icons.Outlined.VisibilityOff, null) },
+                                onClick = { shareMenuOpen = false; onHidePost() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Block @${post.authorUsername}") },
+                                leadingIcon = { Icon(Icons.Outlined.Block, null) },
+                                onClick = { shareMenuOpen = false; onBlockCreator() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Report reel", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Outlined.Flag, null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { shareMenuOpen = false; onReport() }
+                            )
+                        } else {
+                            DropdownMenuItem(
+                                text = { Text("Delete reel", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { shareMenuOpen = false; onDeleteOwnReel() }
+                            )
+                        }
                     }
                 }
                 ReelAction(
@@ -637,6 +921,7 @@ private fun ReelPageItem(
             }
         }
 
+        // Bottom-left metadata stack
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -690,9 +975,38 @@ private fun ReelPageItem(
                     text = post.caption,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = if (captionExpanded) 8 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable { captionExpanded = !captionExpanded }
                 )
+            }
+
+            if (post.hashtags.isNotEmpty() || post.category.isNotBlank()) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (post.category.isNotBlank()) {
+                        Surface(
+                            shape = CircleShape,
+                            color = FriendsBookColors.Accent.copy(alpha = 0.25f)
+                        ) {
+                            Text(
+                                text = post.category,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FriendsBookColors.Accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    post.hashtags.take(5).forEach { tag ->
+                        Text(
+                            text = "#${tag.removePrefix("#")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.88f)
+                        )
+                    }
+                }
             }
 
             Row(
@@ -712,7 +1026,7 @@ private fun ReelPageItem(
                 Text(
                     text = post.audioTitle.ifBlank { "Original audio • ${post.authorUsername}" },
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = Color.White.copy(alpha = 0.92f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -733,7 +1047,7 @@ private fun ReelPageItem(
             trackColor = Color.White.copy(alpha = 0.25f),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
+                .height(2.5.dp)
                 .align(Alignment.BottomCenter)
         )
     }

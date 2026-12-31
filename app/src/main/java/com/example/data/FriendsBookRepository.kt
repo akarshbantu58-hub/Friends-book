@@ -178,6 +178,15 @@ class FriendsBookRepository(internal val db: FirebaseFirestore) {
                 "userId" to uid,
                 "username" to finalUsername,
                 "displayName" to displayName,
+                "usernameLower" to finalUsername.lowercase(),
+                "displayNameLower" to displayName.lowercase(),
+                "searchPrefixes" to RecommendationEngine.generateSearchPrefixes(finalUsername, displayName),
+                "interests" to emptyList<String>(),
+                "language" to "en",
+                "discoverable" to true,
+                "recommendationOptOut" to false,
+                "isMinorSafeMode" to false,
+                "onboardingCompleted" to false,
                 "bio" to "Sharing moments on FriendsBook",
                 "website" to "",
                 "avatarUrl" to (user.photoUrl?.toString() ?: ""),
@@ -286,6 +295,9 @@ class FriendsBookRepository(internal val db: FirebaseFirestore) {
             val updates = mutableMapOf<String, Any>(
                 "username" to cleanUser,
                 "displayName" to displayName.trim(),
+                "usernameLower" to cleanUser.lowercase(),
+                "displayNameLower" to displayName.trim().lowercase(),
+                "searchPrefixes" to RecommendationEngine.generateSearchPrefixes(cleanUser, displayName.trim()),
                 "bio" to bio.trim().take(160),
                 "website" to website.trim().take(120),
                 "privateAccount" to privateAccount,
@@ -1100,7 +1112,7 @@ class FriendsBookRepository(internal val db: FirebaseFirestore) {
         )
     }
 
-    private suspend fun sendNotification(
+    internal suspend fun sendNotification(
         recipientId: String,
         actor: UserProfile,
         type: String,

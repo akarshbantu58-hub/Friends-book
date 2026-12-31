@@ -47,10 +47,10 @@ service firebase.storage {
       allow delete: if isOwner(uid);
     }
 
-    // Reels video uploads
-    match /reels/{uid}/{reelId}/{fileName} {
+    // Reels video uploads, cover thumbnails, and transcoded HLS/MP4 outputs
+    match /reels/{uid}/{reelId}/{allSubPaths=**} {
       allow read: if isSignedIn();
-      allow write: if isOwner(uid) && ((isImage() && underMb(15)) || (isVideo() && underMb(150)));
+      allow write: if isOwner(uid) && ((isImage() && underMb(15)) || (isVideo() && underMb(100)));
       allow delete: if isOwner(uid);
     }
 

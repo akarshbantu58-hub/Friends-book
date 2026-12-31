@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -148,6 +149,7 @@ fun SettingsScreen(
     var deletePassword by remember { mutableStateOf("") }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var deleteInProgress by remember { mutableStateOf(false) }
+    var showInterestsDialog by remember { mutableStateOf(false) }
     val signOutInFlight = remember { AtomicBoolean(false) }
 
     BackHandler {
@@ -768,6 +770,94 @@ fun SettingsScreen(
                                         }
                                         ToggleRow("Allow account in search", privateSettings.searchable) {
                                             viewModel.updatePrivateSettings(mapOf("searchable" to it))
+                                        }
+                                        ToggleRow("Discoverable in suggestions", profile?.discoverable ?: true) {
+                                            viewModel.updateDiscoveryPrivacy(discoverable = it)
+                                        }
+                                        ToggleRow("Opt out of personalized ranking", privateSettings.recommendationOptOut) {
+                                            viewModel.updateDiscoveryPrivacy(recommendationOptOut = it)
+                                        }
+                                        ToggleRow("Minor-safe discovery mode", privateSettings.isMinorSafeMode) {
+                                            viewModel.updateDiscoveryPrivacy(isMinorSafeMode = it)
+                                        }
+
+                                        val interestCount = (profile?.interests ?: emptyList()).size
+                                        Surface(
+                                            shape = FriendsBookRadius.Md,
+                                            color = colors.surfaceContainerHigh.copy(alpha = 0.7f),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(FriendsBookRadius.Md)
+                                                .clickable { showInterestsDialog = true }
+                                                .testTag("settings_interests_button")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("Interests & personalization", style = fb.text.bodyMd, color = colors.onSurface)
+                                                    Text(
+                                                        text = if (interestCount > 0) "$interestCount selected" else "Pick topics for Reels & Suggested People",
+                                                        style = fb.text.bodySm,
+                                                        color = colors.onSurfaceVariant
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.Outlined.ChevronRight,
+                                                    contentDescription = "Edit interests",
+                                                    tint = colors.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            val permContext = LocalContext.current
+                                            var notifGranted by remember {
+                                                mutableStateOf(
+                                                    ContextCompat.checkSelfPermission(
+                                                        permContext,
+                                                        Manifest.permission.POST_NOTIFICATIONS
+                                                    ) == PackageManager.PERMISSION_GRANTED
+                                                )
+                                            }
+                                            val notifLauncher = rememberLauncherForActivityResult(
+                                                ActivityResultContracts.RequestPermission()
+                                            ) { granted ->
+                                                notifGranted = granted
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text("Device push notifications", style = fb.text.bodyMd, color = colors.onSurface)
+                                                    Text(
+                                                        text = if (notifGranted) "Allowed on this device" else "Tap Allow to receive native alerts",
+                                                        style = fb.text.bodySm,
+                                                        color = colors.onSurfaceVariant
+                                                    )
+                                                }
+                                                if (!notifGranted) {
+                                                    TextButton(
+                                                        onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                                                        modifier = Modifier.testTag("settings_enable_notifications_button")
+                                                    ) {
+                                                        Text("Allow")
+                                                    }
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.CheckCircle,
+                                                        contentDescription = "Notifications allowed",
+                                                        tint = SuccessGreen,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
                                         }
 
                                         Text("Mention permissions", style = fb.text.titleMd)
@@ -1433,6 +1523,18 @@ fun SettingsScreen(
             onSubmit = { reason, details ->
                 viewModel.submitReport("user", viewModel.uid, reason, details)
                 showReportDialog = false
+            }
+        )
+    }
+
+    if (showInterestsDialog) {
+        InterestsPickerDialog(
+            initialInterests = profile?.interests.orEmpty(),
+            initialLanguage = profile?.language ?: "en",
+            onDismiss = { showInterestsDialog = false },
+            onSave = { interests, lang ->
+                showInterestsDialog = false
+                viewModel.saveInterestsAndOnboarding(interests, lang)
             }
         )
     }

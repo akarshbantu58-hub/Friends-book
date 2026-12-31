@@ -1,0 +1,16 @@
+{
+  "name": "friendsbook-reel-transcoder",
+  "version": "1.0.0",
+  "description": "Optional Cloud Run FFmpeg transcoding service for FriendsBook Reels (MP4 H.264/AAC + 720p HLS + JPEG thumbnail)",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "firebase-admin": "^13.1.0"
+  }
+}

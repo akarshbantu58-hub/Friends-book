@@ -60,6 +60,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.PersonPin
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -127,6 +129,15 @@ fun OtherUserProfileScreen(
         val followerIds = myFollowers.map { it.followerId }.toSet()
         followingIds.intersect(followerIds).size
     }
+
+    LaunchedEffect(targetUserId) {
+        if (targetUserId.isNotBlank() && targetUserId != viewModel.uid) {
+            viewModel.logProfileVisit(targetUserId, "profile")
+        }
+    }
+    val targetUsername = target?.username.orEmpty()
+    val taggedPostsFlow = remember(targetUsername) { viewModel.observeTaggedPosts(targetUsername) }
+    val taggedPosts by taggedPostsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var menuExpanded by remember { mutableStateOf(false) }
@@ -338,7 +349,8 @@ fun OtherUserProfileScreen(
                 Row(modifier = Modifier.fillMaxWidth()) {
                     listOf(
                         Icons.Outlined.GridOn to "Posts",
-                        Icons.Outlined.VideoLibrary to "Reels"
+                        Icons.Outlined.VideoLibrary to "Reels",
+                        Icons.Outlined.PersonPin to "Tagged"
                     ).forEachIndexed { idx, (icon, label) ->
                         val selected = selectedTab == idx
                         Column(
@@ -366,12 +378,24 @@ fun OtherUserProfileScreen(
                 HairlineDivider()
             }
 
-            val items = if (selectedTab == 0) userPosts else userPosts.filter { it.mediaType == "reel" }
+            val items = when (selectedTab) {
+                0 -> userPosts
+                1 -> userPosts.filter { it.mediaType == "reel" }
+                else -> taggedPosts
+            }
             if (items.isEmpty()) {
                 item {
                     EmptyStateView(
-                        icon = Icons.Outlined.GridOn,
-                        title = if (selectedTab == 0) "No posts yet" else "No reels yet",
+                        icon = when (selectedTab) {
+                            1 -> Icons.Outlined.VideoLibrary
+                            2 -> Icons.Outlined.PersonPin
+                            else -> Icons.Outlined.GridOn
+                        },
+                        title = when (selectedTab) {
+                            1 -> "No reels yet"
+                            2 -> "No tagged posts yet"
+                            else -> "No posts yet"
+                        },
                         subtitle = "When @${target.username} shares moments, they'll appear here."
                     )
                 }

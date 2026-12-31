@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.FriendsBookValidators
+import com.example.data.RecommendationEngine
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.HairlineDivider
@@ -80,6 +81,8 @@ fun CreatorDashboardScreen(
 
     val profileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
     val myPostsState by viewModel.myPosts.collectAsStateWithLifecycle()
+    val creatorInteractions by viewModel.creatorReelInteractions.collectAsStateWithLifecycle()
+    val profileVisits by viewModel.myProfileVisits.collectAsStateWithLifecycle()
     val profile = (profileState as? UiState.Success)?.data
     val myPosts = (myPostsState as? UiState.Success)?.data ?: emptyList()
 
@@ -91,6 +94,15 @@ fun CreatorDashboardScreen(
     val analytics = remember(myPosts, profile?.followersCount, rangeDays) {
         FriendsBookValidators.computeAnalytics(
             posts = myPosts,
+            followersCount = profile?.followersCount ?: 0L,
+            rangeDays = rangeDays
+        )
+    }
+    val reelAnalytics = remember(myPosts, creatorInteractions, profileVisits, profile?.followersCount, rangeDays) {
+        RecommendationEngine.computeReelAnalyticsSummary(
+            posts = myPosts,
+            interactions = creatorInteractions,
+            profileVisits = profileVisits,
             followersCount = profile?.followersCount ?: 0L,
             rangeDays = rangeDays
         )
@@ -232,6 +244,32 @@ fun CreatorDashboardScreen(
                         }
                         Text(
                             "Computed strictly from your live Firestore posts, reels, likes, comments, shares, and followers.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            item {
+                LiquidGlassContainer(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Reels & Discovery Insights", style = MaterialTheme.typography.titleSmall)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetricTile("Reel Views", formatCompactCount(reelAnalytics.totalViews), Modifier.weight(1f))
+                            MetricTile("Unique", reelAnalytics.uniqueViewers.toString(), Modifier.weight(1f))
+                            MetricTile("Visits", reelAnalytics.profileVisits.toString(), Modifier.weight(1f))
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MetricTile("Avg Watch", RecommendationEngine.formatDuration(reelAnalytics.avgWatchDurationMs), Modifier.weight(1f))
+                            MetricTile("Complete", String.format(Locale.US, "%.0f%%", reelAnalytics.completionRatePercent), Modifier.weight(1f))
+                            MetricTile("Saves", formatCompactCount(reelAnalytics.totalSaves), Modifier.weight(1f))
+                        }
+                        Text(
+                            "Backed by live Firestore reelInteractions and profileVisits records.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

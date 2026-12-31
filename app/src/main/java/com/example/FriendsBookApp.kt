@@ -94,11 +94,13 @@ import com.example.ui.screens.CommentsBottomSheet
 import com.example.ui.screens.CreateScreen
 import com.example.ui.screens.CreatorDashboardScreen
 import com.example.ui.screens.DirectMessagesScreen
+import com.example.ui.screens.DiscoverPeopleScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FollowersFollowingScreen
 import com.example.ui.screens.GuestShellScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.IncomingCallOverlay
+import com.example.ui.screens.InterestsPickerDialog
 import com.example.ui.screens.LegalAndHelpScreen
 import com.example.ui.screens.LiveCallScreen
 import com.example.ui.screens.MinimizedCallBanner
@@ -147,6 +149,7 @@ private sealed interface OverlayRoute {
     data object CreatorDashboard : OverlayRoute
     data object AdminDashboard : OverlayRoute
     data object Activity : OverlayRoute
+    data object DiscoverPeople : OverlayRoute
     data class Legal(val topic: String) : OverlayRoute
 }
 
@@ -423,6 +426,8 @@ private fun FriendsBookAuthenticatedShell(
     var pendingConversationId by remember { mutableStateOf<String?>(null) }
     var isChatThreadOpen by remember { mutableStateOf(false) }
     var commentModalPost by remember { mutableStateOf<Post?>(null) }
+    var showInterestsDialog by remember { mutableStateOf(false) }
+    var interestsPromptDismissed by rememberSaveable(viewModel.uid) { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(statusMessage) {
@@ -596,6 +601,21 @@ private fun FriendsBookAuthenticatedShell(
                                     onBack = { overlay = OverlayRoute.None }
                                 )
                             }
+                            is OverlayRoute.DiscoverPeople -> {
+                                DiscoverPeopleScreen(
+                                    viewModel = viewModel,
+                                    onBack = { overlay = OverlayRoute.None },
+                                    onOpenUserProfile = { uid ->
+                                        if (uid == viewModel.uid) {
+                                            overlay = OverlayRoute.None
+                                            currentTab = MainTab.PROFILE
+                                        } else {
+                                            overlay = OverlayRoute.OtherUserProfile(uid)
+                                        }
+                                    },
+                                    onOpenInterests = { showInterestsDialog = true }
+                                )
+                            }
                             is OverlayRoute.Legal -> {
                                 LegalAndHelpScreen(
                                     topic = active.topic,
@@ -630,7 +650,8 @@ private fun FriendsBookAuthenticatedShell(
                                                 if (uid == viewModel.uid) currentTab = MainTab.PROFILE
                                                 else overlay = OverlayRoute.OtherUserProfile(uid)
                                             },
-                                            onOpenPostComments = { post -> commentModalPost = post }
+                                            onOpenPostComments = { post -> commentModalPost = post },
+                                            onOpenDiscoverPeople = { overlay = OverlayRoute.DiscoverPeople }
                                         )
                                         MainTab.REELS -> ReelsScreen(
                                             viewModel = viewModel,
@@ -692,6 +713,30 @@ private fun FriendsBookAuthenticatedShell(
                 post = post,
                 viewModel = viewModel,
                 onDismiss = { commentModalPost = null }
+            )
+        }
+
+        val currentProfileState by viewModel.currentUserProfile.collectAsStateWithLifecycle()
+        val loadedProfile = (currentProfileState as? UiState.Success)?.data
+        val shouldShowInterests = showInterestsDialog || (
+            loadedProfile != null &&
+                !loadedProfile.onboardingCompleted &&
+                loadedProfile.interests.isEmpty() &&
+                !interestsPromptDismissed
+            )
+        if (shouldShowInterests && loadedProfile != null) {
+            InterestsPickerDialog(
+                initialInterests = loadedProfile.interests,
+                initialLanguage = loadedProfile.language,
+                onDismiss = {
+                    showInterestsDialog = false
+                    interestsPromptDismissed = true
+                },
+                onSave = { interests, lang ->
+                    showInterestsDialog = false
+                    interestsPromptDismissed = true
+                    viewModel.saveInterestsAndOnboarding(interests, lang)
+                }
             )
         }
 

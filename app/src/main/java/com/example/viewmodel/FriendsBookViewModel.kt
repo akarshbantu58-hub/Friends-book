@@ -86,8 +86,35 @@ import com.example.data.updateAccountTypeAndCategory
 import com.example.data.updateGroupDetails
 import com.example.data.updateOnlinePresence
 import com.example.data.voteStoryPoll
+import android.content.Context
+import android.net.Uri
+import com.example.data.AudioTrack
+import com.example.data.FriendsBookMessagingService
+import com.example.data.ProfileVisit
+import com.example.data.RecommendationEngine
+import com.example.data.ReelInteraction
+import com.example.data.ReelUploadManager
+import com.example.data.ReelUploadState
+import com.example.data.SuggestedUserResult
+import com.example.data.backfillMySearchMetadata
+import com.example.data.createReelPost
+import com.example.data.fetchDiscoverCreators
+import com.example.data.logProfileVisit
+import com.example.data.logReelInteraction
+import com.example.data.observeAudioTracks
+import com.example.data.observeCreatorReelInteractions
+import com.example.data.observeMyProfileVisits
+import com.example.data.observeMyReelInteractions
+import com.example.data.observeTaggedPosts
+import com.example.data.saveUserInterestsAndOnboarding
+import com.example.data.searchUsersByPrefix
+import com.example.data.toggleFollowTransactional
+import com.example.data.updateDiscoveryPrivacySettings
+import com.example.data.upsertAudioTrack
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import kotlinx.coroutines.flow.combine
 import java.util.concurrent.atomic.AtomicBoolean
 
 class FriendsBookViewModel(
@@ -319,6 +346,108 @@ class FriendsBookViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
+    val myReelInteractions: StateFlow<List<ReelInteraction>> =
+        repository.observeMyReelInteractions(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val creatorReelInteractions: StateFlow<List<ReelInteraction>> =
+        repository.observeCreatorReelInteractions(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val myProfileVisits: StateFlow<List<ProfileVisit>> =
+        repository.observeMyProfileVisits(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val audioTracks: StateFlow<List<AudioTrack>> =
+        repository.observeAudioTracks(uid)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    // --- Discovery, Prefix Search & Reels Upload ---
+    val sessionSeed: Long = System.currentTimeMillis()
+    private val reelUploadManager = ReelUploadManager()
+    val reelUploadState: StateFlow<ReelUploadState> = reelUploadManager.state
+
+    private val _reelFeedTab = MutableStateFlow("For You")
+    val reelFeedTab: StateFlow<String> = _reelFeedTab.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchUserResults = MutableStateFlow<List<UserProfile>>(emptyList())
+    val searchUserResults: StateFlow<List<UserProfile>> = _searchUserResults.asStateFlow()
+
+    private val _isSearchingUsers = MutableStateFlow(false)
+    val isSearchingUsers: StateFlow<Boolean> = _isSearchingUsers.asStateFlow()
+
+    private val _searchHasMore = MutableStateFlow(false)
+    val searchHasMore: StateFlow<Boolean> = _searchHasMore.asStateFlow()
+    private var lastSearchSnapshot: DocumentSnapshot? = null
+
+    private val _discoverNewCreators = MutableStateFlow<List<UserProfile>>(emptyList())
+    val discoverNewCreators: StateFlow<List<UserProfile>> = _discoverNewCreators.asStateFlow()
+
+    private val _discoverPopularCreators = MutableStateFlow<List<UserProfile>>(emptyList())
+    val discoverPopularCreators: StateFlow<List<UserProfile>> = _discoverPopularCreators.asStateFlow()
+
+    val suggestedUsers: StateFlow<List<SuggestedUserResult>> = combine(
+        currentUserProfile,
+        privateSettings,
+        publicProfiles,
+        myFollows,
+        myFollowers,
+        myReelInteractions
+    ) { arr ->
+        @Suppress("UNCHECKED_CAST")
+        val meState = arr[0] as UiState<UserProfile?>
+        val settings = arr[1] as UserPrivateSettings
+        @Suppress("UNCHECKED_CAST")
+        val profiles = arr[2] as List<UserProfile>
+        @Suppress("UNCHECKED_CAST")
+        val follows = arr[3] as List<Follow>
+        @Suppress("UNCHECKED_CAST")
+        val followers = arr[4] as List<Follow>
+        @Suppress("UNCHECKED_CAST")
+        val interactions = arr[5] as List<ReelInteraction>
+        val me = (meState as? UiState.Success)?.data ?: UserProfile(id = uid, userId = uid)
+        val followingIds = follows.map { it.followingId }.toSet()
+        val followerIds = followers.map { it.followerId }.toSet()
+        val engagedIds = interactions
+            .filter { it.eventType in setOf("like", "save", "share", "completion", "profile_visit", "follow_after_view") }
+            .map { it.creatorId }.toSet()
+        val combinedCandidates = (profiles + _discoverNewCreators.value + _discoverPopularCreators.value)
+            .distinctBy { it.userId.ifBlank { it.id } }
+        val followingInterests = combinedCandidates
+            .filter { it.userId in followingIds }
+            .flatMap { it.interests }
+            .groupingBy { it.lowercase() }
+            .eachCount()
+        RecommendationEngine.computeSuggestedUsers(
+            currentUser = me,
+            privateSettings = settings,
+            candidates = combinedCandidates,
+            myFollowingIds = followingIds,
+            myFollowerIds = followerIds,
+            engagedCreatorIds = engagedIds,
+            followingInterestsCount = followingInterests
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
     private fun startAdminReportsIfEligible() {
         if (!_isVerifiedAdminState.value) return
         if (!adminReportsStarted.compareAndSet(false, true)) return
@@ -419,11 +548,16 @@ class FriendsBookViewModel(
     init {
         startAdminReportsIfEligible()
         viewModelScope.launch {
-            repository.ensureUserProfile(preferredUsername = preferredUsername).onFailure { e ->
+            val initResult = repository.ensureUserProfile(preferredUsername = preferredUsername)
+            initResult.onSuccess { profile ->
+                repository.backfillMySearchMetadata(profile)
+            }.onFailure { e ->
                 _statusMessage.value = e.localizedMessage ?: "Could not initialize profile."
             }
             repository.recordLoginSession("session_start")
             repository.updateOnlinePresence(visible = true)
+            FriendsBookMessagingService.registerFcmTokenIfSignedIn(repository.db)
+            refreshDiscoverCreators()
         }
     }
 
@@ -583,6 +717,11 @@ class FriendsBookViewModel(
         _likedPostIds.value = if (currentlyLiked) _likedPostIds.value - post.id else _likedPostIds.value + post.id
         viewModelScope.launch {
             repository.toggleLike(post, activeProfile(), currentlyLiked)
+                .onSuccess { liked ->
+                    if (liked && post.mediaType == "reel") {
+                        repository.logReelInteraction(post, "like")
+                    }
+                }
                 .onFailure { e ->
                     // Revert optimistic toggle
                     _likedPostIds.value = if (currentlyLiked) _likedPostIds.value + post.id else _likedPostIds.value - post.id
@@ -595,6 +734,9 @@ class FriendsBookViewModel(
         viewModelScope.launch {
             repository.toggleSavePost(post, currentlySaved)
                 .onSuccess { saved ->
+                    if (saved && post.mediaType == "reel") {
+                        repository.logReelInteraction(post, "save")
+                    }
                     _statusMessage.value = if (saved) "Saved to bookmarks" else "Removed from saved"
                 }
                 .onFailure { e ->
@@ -713,7 +855,7 @@ class FriendsBookViewModel(
 
     fun toggleFollow(target: UserProfile, currentlyFollowing: Boolean) {
         viewModelScope.launch {
-            repository.toggleFollow(target, activeProfile(), currentlyFollowing)
+            repository.toggleFollowTransactional(target, activeProfile(), currentlyFollowing)
                 .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't update follow." }
         }
     }
@@ -1386,4 +1528,185 @@ class FriendsBookViewModel(
         follows = myFollows.value,
         notifications = notifications.value
     )
+
+    // --- FRIENDSBOOK 2.0: REAL DISCOVERY, REELS UPLOAD, ANALYTICS & PRIVACY ---
+
+    fun setReelFeedTab(tab: String) {
+        _reelFeedTab.value = tab
+    }
+
+    fun observeTaggedPosts(username: String): Flow<List<Post>> =
+        repository.observeTaggedPosts(uid, username)
+            .catch { error ->
+                if (error is CancellationException) throw error
+                emit(emptyList())
+            }
+
+    fun searchUsers(rawQuery: String) {
+        _searchQuery.value = rawQuery
+        val clean = RecommendationEngine.normalizeSearchToken(rawQuery)
+        if (clean.isEmpty()) {
+            lastSearchSnapshot = null
+            _searchHasMore.value = false
+            _searchUserResults.value = emptyList()
+            _isSearchingUsers.value = false
+            return
+        }
+        viewModelScope.launch {
+            _isSearchingUsers.value = true
+            lastSearchSnapshot = null
+            repository.searchUsersByPrefix(clean, pageSize = 20L, lastSnapshot = null)
+                .onSuccess { page ->
+                    val blocked = privateSettings.value.blockedUserIds.toSet()
+                    _searchUserResults.value = page.users.filter { it.userId !in blocked }
+                    lastSearchSnapshot = page.lastSnapshot
+                    _searchHasMore.value = page.hasMore
+                }
+                .onFailure {
+                    _searchUserResults.value = emptyList()
+                    _searchHasMore.value = false
+                }
+            _isSearchingUsers.value = false
+        }
+    }
+
+    fun loadMoreSearchUsers() {
+        val last = lastSearchSnapshot ?: return
+        val q = _searchQuery.value
+        if (_isSearchingUsers.value || !_searchHasMore.value) return
+        viewModelScope.launch {
+            _isSearchingUsers.value = true
+            repository.searchUsersByPrefix(q, pageSize = 20L, lastSnapshot = last)
+                .onSuccess { page ->
+                    val blocked = privateSettings.value.blockedUserIds.toSet()
+                    val merged = (_searchUserResults.value + page.users.filter { it.userId !in blocked })
+                        .distinctBy { it.userId.ifBlank { it.id } }
+                    _searchUserResults.value = merged
+                    lastSearchSnapshot = page.lastSnapshot
+                    _searchHasMore.value = page.hasMore
+                }
+            _isSearchingUsers.value = false
+        }
+    }
+
+    fun refreshDiscoverCreators() {
+        viewModelScope.launch {
+            val newOnes = repository.fetchDiscoverCreators("new", limitCount = 20L)
+            val popularOnes = repository.fetchDiscoverCreators("popular", limitCount = 20L)
+            _discoverNewCreators.value = newOnes
+            _discoverPopularCreators.value = popularOnes
+        }
+    }
+
+    fun recordReelInteraction(
+        reel: Post,
+        eventType: String,
+        watchDurationMs: Long = 0L,
+        completionRatio: Double = 0.0
+    ) {
+        viewModelScope.launch {
+            repository.logReelInteraction(reel, eventType, watchDurationMs, completionRatio)
+        }
+    }
+
+    fun logProfileVisit(targetUserId: String, source: String) {
+        viewModelScope.launch {
+            repository.logProfileVisit(targetUserId, source)
+        }
+    }
+
+    fun markNotInterestedUser(targetUid: String) {
+        if (targetUid.isBlank() || targetUid == uid) return
+        val next = (privateSettings.value.notInterestedUserIds + targetUid).distinct()
+        updatePrivateSettings(mapOf("notInterestedUserIds" to next))
+        _statusMessage.value = "We'll suggest fewer profiles like this"
+    }
+
+    fun saveInterestsAndOnboarding(interests: List<String>, language: String) {
+        viewModelScope.launch {
+            repository.saveUserInterestsAndOnboarding(interests, language, onboardingCompleted = true)
+                .onSuccess {
+                    _statusMessage.value = "Interests saved"
+                    refreshDiscoverCreators()
+                }
+                .onFailure { e ->
+                    _statusMessage.value = e.localizedMessage ?: "Couldn't save interests."
+                }
+        }
+    }
+
+    fun updateDiscoveryPrivacy(
+        discoverable: Boolean? = null,
+        recommendationOptOut: Boolean? = null,
+        isMinorSafeMode: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            repository.updateDiscoveryPrivacySettings(discoverable, recommendationOptOut, isMinorSafeMode)
+                .onFailure { e -> _statusMessage.value = e.localizedMessage ?: "Couldn't update privacy preference." }
+        }
+    }
+
+    fun uploadAndPublishReel(
+        context: Context,
+        videoUri: Uri,
+        trimStartMs: Long,
+        trimEndMs: Long,
+        coverTimeMs: Long,
+        caption: String,
+        location: String,
+        hashtags: List<String>,
+        audioTitle: String,
+        category: String,
+        visibility: String,
+        onComplete: () -> Unit
+    ) {
+        viewModelScope.launch {
+            val uploadResult = reelUploadManager.uploadReel(
+                context = context.applicationContext,
+                uid = uid,
+                videoUri = videoUri,
+                trimStartMs = trimStartMs,
+                trimEndMs = trimEndMs,
+                coverTimeMs = coverTimeMs
+            )
+            uploadResult.onSuccess { uploaded ->
+                val actor = activeProfile()
+                val audioId = if (audioTitle.isNotBlank()) repository.upsertAudioTrack(actor, audioTitle) else ""
+                repository.createReelPost(
+                    profile = actor,
+                    postId = uploaded.reelId,
+                    videoUrl = uploaded.videoUrl,
+                    thumbnailUrl = uploaded.thumbnailUrl,
+                    storagePath = uploaded.storagePath,
+                    durationMs = uploaded.durationMs,
+                    width = uploaded.width,
+                    height = uploaded.height,
+                    trimStartMs = trimStartMs,
+                    trimEndMs = trimEndMs,
+                    caption = caption,
+                    location = location,
+                    hashtags = hashtags,
+                    audioTitle = audioTitle,
+                    audioId = audioId,
+                    category = category,
+                    visibility = visibility
+                ).onSuccess {
+                    _statusMessage.value = "Reel published!"
+                    onComplete()
+                }.onFailure { e ->
+                    _statusMessage.value = e.localizedMessage ?: "Uploaded video, but failed to publish Reel."
+                }
+            }.onFailure { e ->
+                _statusMessage.value = e.localizedMessage ?: "Reel upload failed."
+            }
+        }
+    }
+
+    fun cancelReelUpload() {
+        reelUploadManager.cancel()
+    }
+
+    fun resetReelUploadState() {
+        reelUploadManager.reset()
+    }
 }

@@ -71,11 +71,16 @@ import com.example.viewmodel.FriendsBookViewModel
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
+import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
+
 @Composable
 fun ExploreScreen(
     viewModel: FriendsBookViewModel,
     onOpenUserProfile: (String) -> Unit,
-    onOpenPostComments: (Post) -> Unit
+    onOpenPostComments: (Post) -> Unit,
+    onOpenDiscoverPeople: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val fb = LocalFriendsBook.current
@@ -87,10 +92,18 @@ fun ExploreScreen(
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val aiSearchIdeas by viewModel.aiSearchIdeasState.collectAsStateWithLifecycle()
     val privateSettings by viewModel.privateSettings.collectAsStateWithLifecycle()
+    val prefixSearchResults by viewModel.searchUserResults.collectAsStateWithLifecycle()
+    val suggestedUsers by viewModel.suggestedUsers.collectAsStateWithLifecycle()
+    val firestoreAudioTracks by viewModel.audioTracks.collectAsStateWithLifecycle()
 
     var query by remember { mutableStateOf("") }
     var activeTag by remember { mutableStateOf<String?>(null) }
     var activeCategory by remember { mutableStateOf("All") } // All | Photos | Reels | Audio | Creators
+
+    LaunchedEffect(query) {
+        delay(240L)
+        viewModel.searchUsers(query)
+    }
 
     val rawPosts = (feedState as? UiState.Success)?.data ?: emptyList()
     val posts = remember(rawPosts, privateSettings) {
@@ -113,8 +126,11 @@ fun ExploreScreen(
         fromPosts.ifEmpty { listOf("ceramics", "architecture", "coffee", "goldenhour", "botanicals") }
     }
 
-    val audioTracks = remember(posts, query) {
+    val audioTracks = remember(posts, firestoreAudioTracks, query) {
         val counts = mutableMapOf<String, Int>()
+        firestoreAudioTracks.forEach { t ->
+            if (t.title.isNotBlank()) counts[t.title] = maxOf(counts[t.title] ?: 0, t.usesCount.toInt())
+        }
         posts.forEach { p ->
             val track = p.audioTitle.ifBlank { if (p.mediaType == "reel") "Original audio • ${p.authorUsername}" else "" }
             if (track.isNotBlank()) counts[track] = (counts[track] ?: 0) + 1
@@ -152,18 +168,24 @@ fun ExploreScreen(
         }
     }
 
-    val suggestedStudios = remember(profiles, query, viewModel.uid, privateSettings) {
-        profiles.filter {
-            it.userId != viewModel.uid &&
-                it.userId !in privateSettings.blockedUserIds &&
-                !it.suspended
-        }.filter {
-            val q = query.trim()
-            q.isEmpty() ||
-                it.username.contains(q, ignoreCase = true) ||
-                it.displayName.contains(q, ignoreCase = true) ||
-                it.category.contains(q, ignoreCase = true)
-        }.take(if (activeCategory == "Creators") 16 else 6)
+    val suggestedStudios = remember(prefixSearchResults, suggestedUsers, profiles, query, viewModel.uid, privateSettings, activeCategory) {
+        val q = query.trim()
+        if (q.isNotEmpty()) {
+            // Use real Firestore prefix search results (no full-collection client filtering)
+            prefixSearchResults
+                .filter { it.userId != viewModel.uid && it.userId !in privateSettings.blockedUserIds }
+                .take(if (activeCategory == "Creators") 20 else 8)
+        } else {
+            val ranked = suggestedUsers.map { it.profile }
+            val source = ranked.ifEmpty {
+                profiles.filter {
+                    it.userId != viewModel.uid &&
+                        it.userId !in privateSettings.blockedUserIds &&
+                        !it.suspended
+                }
+            }
+            source.take(if (activeCategory == "Creators") 16 else 6)
+        }
     }
 
     AdaptiveDiagonalBackground {
@@ -403,15 +425,17 @@ fun ExploreScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (activeCategory == "Creators") "Creators" else "Featured Creators",
+                                        text = if (query.isNotBlank()) "Matching Accounts" else if (activeCategory == "Creators") "Suggested Creators" else "Suggested For You",
                                         style = fb.text.titleMd,
                                         color = colors.onSurface
                                     )
-                                    Text(
-                                        text = "${suggestedStudios.size} creators",
-                                        style = fb.text.labelSm,
-                                        color = colors.primary
-                                    )
+                                    TextButton(onClick = onOpenDiscoverPeople) {
+                                        Text(
+                                            text = "See all",
+                                            style = fb.text.labelSm,
+                                            color = colors.primary
+                                        )
+                                    }
                                 }
                                 if (isWide) {
                                     suggestedStudios.chunked(3).forEach { rowProfiles ->
@@ -570,6 +594,30 @@ fun ExploreScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    LiquidGlassContainer(
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape,
+                        hazeState = hazeState,
+                        blurRadius = 32.dp,
+                        lightAlpha = 0.80f,
+                        darkAlpha = 0.80f,
+                        shadowElevation = 6.dp
+                    ) {
+                        IconButton(
+                            onClick = onOpenDiscoverPeople,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("explore_discover_people_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PersonSearch,
+                                contentDescription = "Find people",
+                                tint = colors.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
 

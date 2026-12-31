@@ -168,3 +168,62 @@ export const onReportUpdated = onDocumentUpdated(
     });
   }
 );
+
+/**
+ * Aggregate reel watch-time, views, completions, and skips from reelInteractions.
+ */
+export const onReelInteractionCreated = onDocumentCreated(
+  { document: "reelInteractions/{eventId}", database: DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data) return;
+    const reelId = String(data.reelId || "");
+    const eventType = String(data.eventType || "");
+    if (!reelId || !eventType) return;
+
+    const updates: Record<string, admin.firestore.FieldValue | unknown> = {
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    };
+    const watchMs = Number(data.watchDurationMs || 0);
+    if (eventType === "playback_start") {
+      updates.viewsCount = admin.firestore.FieldValue.increment(1);
+    } else if (eventType === "completion") {
+      updates.completionsCount = admin.firestore.FieldValue.increment(1);
+      if (watchMs > 0 && watchMs < 600_000) {
+        updates.totalWatchTimeMs = admin.firestore.FieldValue.increment(watchMs);
+      }
+    } else if (eventType === "watch_duration" && watchMs > 0 && watchMs < 600_000) {
+      updates.totalWatchTimeMs = admin.firestore.FieldValue.increment(watchMs);
+    } else if (eventType === "skip") {
+      updates.skipsCount = admin.firestore.FieldValue.increment(1);
+    } else if (eventType === "save") {
+      updates.savesCount = admin.firestore.FieldValue.increment(1);
+    } else {
+      return;
+    }
+
+    await db.collection("posts").doc(reelId).update(updates).catch(() => undefined);
+  }
+);
+
+/**
+ * Scheduled retention cleanup: delete reelInteractions and profileVisits older than 90 days.
+ */
+export const cleanupOldRecommendationEvents = onSchedule(
+  { schedule: "every 24 hours", timeZone: "UTC" },
+  async () => {
+    const cutoff = admin.firestore.Timestamp.fromMillis(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    for (const collectionName of ["reelInteractions", "profileVisits"]) {
+      const snap = await db
+        .collection(collectionName)
+        .where("createdAt", "<", cutoff)
+        .limit(400)
+        .get();
+      if (snap.empty) continue;
+      const batch = db.batch();
+      snap.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+    }
+  }
+);
+

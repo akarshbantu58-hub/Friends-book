@@ -212,6 +212,49 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Clean temporary signing key
+      - name: Check optional release signing secrets
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "${RELEASE_KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            echo "HAS_RELEASE_SIGNING=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_RELEASE_SIGNING=false" >> "$GITHUB_ENV"
+            echo "Release signing secrets not set; skipping optional signed release APK."
+          fi
+
+      - name: Build optional signed release APK
+        if: ${{ env.HAS_RELEASE_SIGNING == 'true' }}
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 --decode > release.keystore
+          KEY_ALIAS="${KEY_ALIAS:-friendsbook}"
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace --build-cache :app:assembleRelease \
+            -Pandroid.injected.signing.store.file="$PWD/release.keystore" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ls -lh app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release APK
+        if: ${{ env.HAS_RELEASE_SIGNING == 'true' && success() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: FriendsBook-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Clean temporary signing keys
         if: always()
-        run: rm -f debug.keystore
+        run: rm -f debug.keystore release.keystore
+
